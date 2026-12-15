@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -218,6 +218,11 @@ namespace DockWin
 
         readonly StackPanel _brightRows = new();
         readonly TextBlock _brightNote = Ui.Text("Lendo os monitores…", 11.5, Ui.Gray);
+        readonly TextBlock _brightChevron = Ui.Glyph("", 9, Ui.Gray);
+        Border? _brightToggle;
+        List<BrightnessTarget> _brightTargets = new();
+        /// <summary>Brilho "por tela" (um controle por monitor). Padrão: colapsado, um controle para todas.</summary>
+        static bool _brightExpanded;
 
         readonly Slider _volSlider;
         readonly TextBlock _volGlyph = Ui.Glyph("", 15), _volPct = Ui.Text("", 11.5, Ui.Gray), _devName = Ui.Text("", 11.5, Ui.Gray);
@@ -256,7 +261,22 @@ namespace DockWin
             LoadRadios();
 
             // ----- brilho
-            var brightHead = Ui.Text("Brilho", 12, Ui.Gray);
+            var brightHead = new DockPanel { LastChildFill = false };
+            brightHead.Children.Add(Ui.Text("Brilho", 12, Ui.Gray));
+            _brightChevron.Margin = new Thickness(5, 1, 0, 0);
+            _brightToggle = Ui.Button(new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children = { Ui.Text("Por tela", 11.5, Ui.Gray), _brightChevron },
+            }, () =>
+            {
+                _brightExpanded = !_brightExpanded;
+                BuildBrightness();
+            }, radius: 6, padding: new Thickness(6, 2, 4, 2));
+            _brightToggle.ToolTip = "Ajustar o brilho de cada tela separado";
+            _brightToggle.Visibility = Visibility.Collapsed; // só com mais de um monitor
+            DockPanel.SetDock(_brightToggle, Dock.Right);
+            brightHead.Children.Add(_brightToggle);
             _brightNote.TextWrapping = TextWrapping.Wrap;
             _brightNote.TextTrimming = TextTrimming.None;
             _brightNote.Margin = new Thickness(0, 4, 0, 0);
@@ -462,28 +482,58 @@ namespace DockWin
                 return;
             }
             _brightNote.Visibility = Visibility.Collapsed;
+            _brightTargets = list;
+            if (_brightToggle != null) _brightToggle.Visibility = list.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+            BuildBrightness();
+        }
+
+        /// <summary>
+        /// Colapsado: um controle só, que põe o mesmo brilho em todas as telas (começa na média). Expandido ("Por
+        /// tela"): um controle para cada monitor, com o nome da tela.
+        /// </summary>
+        void BuildBrightness()
+        {
+            _brightRows.Children.Clear();
+            var list = _brightTargets;
+            if (list.Count == 0) return;
+            bool each = _brightExpanded && list.Count > 1;
+            _brightChevron.Text = each ? "" : "";
+            if (!each)
+            {
+                int avg = (int)Math.Round(list.Average(t => t.Percent));
+                _brightRows.Children.Add(BrightRow(avg, v =>
+                {
+                    foreach (var t in list) Brightness.Set(t, v);
+                }));
+                return;
+            }
             foreach (var t in list)
             {
-                var slider = NewSlider();
-                slider.Value = t.Percent;
-                slider.Margin = new Thickness(6, 0, 0, 0);
-                slider.ValueChanged += (_, e) => Brightness.Set(t, (int)Math.Round(e.NewValue));
-                var row = new Grid { Margin = new Thickness(0, 4, 0, 0) };
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                row.ColumnDefinitions.Add(new ColumnDefinition());
-                var icon = Ui.Glyph("", 15);
-                icon.Width = 26;
-                row.Children.Add(icon);
-                Grid.SetColumn(slider, 1);
-                row.Children.Add(slider);
                 if (t.Label.Length > 0)
                 {
                     var label = Ui.Text(t.Label, 11, Ui.Gray);
                     label.Margin = new Thickness(0, 6, 0, -4);
                     _brightRows.Children.Add(label);
                 }
-                _brightRows.Children.Add(row);
+                _brightRows.Children.Add(BrightRow(t.Percent, v => Brightness.Set(t, v)));
             }
+        }
+
+        Grid BrightRow(int percent, Action<int> set)
+        {
+            var slider = NewSlider();
+            slider.Value = percent;
+            slider.Margin = new Thickness(6, 0, 0, 0);
+            slider.ValueChanged += (_, e) => set((int)Math.Round(e.NewValue));
+            var row = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            var icon = Ui.Glyph("", 15);
+            icon.Width = 26;
+            row.Children.Add(icon);
+            Grid.SetColumn(slider, 1);
+            row.Children.Add(slider);
+            return row;
         }
 
         // ----- som

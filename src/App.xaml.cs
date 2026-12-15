@@ -243,7 +243,7 @@ namespace DockWin
         /// </summary>
         internal bool OwnTaskbarCreated => DateTime.UtcNow < _ownTaskbarCreatedUntil;
 
-        bool WantTray => !IsQuitting && _settings.ShowTray && _settings.ShowStatus && _settings.HideTaskbar;
+        bool WantTray => !IsQuitting && _settings.TrayWanted;
 
         internal void SyncTrayIcons()
         {
@@ -274,6 +274,8 @@ namespace DockWin
             }
             else StopTrayIcons();
             TrayIconsChanged?.Invoke();
+            // a ilha de uma tela pode existir só pela bandeja: os Docks refazem a deles
+            foreach (var d in _docks.ToList()) d.UpdateBounds();
         }
 
         void StopTrayIcons()
@@ -433,6 +435,7 @@ namespace DockWin
                         dock.PrepareCapture(2);
                         dock.SaveImage(Path.Combine(folder, "dock.png"));
                         prefs.SaveImage(Path.Combine(folder, "preferencias.png"));
+                        prefs.SaveImage(Path.Combine(folder, "preferencias-ilha.png"), scroll: 470); // relógio, rede e som, bandeja
                     }
                     catch (Exception ex) { File.WriteAllText(Path.Combine(folder, "captura.erro.txt"), ex.ToString()); }
                     CaptureLauncher(folder);

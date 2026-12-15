@@ -42,6 +42,14 @@ namespace DockWin
     }
 
     /// <summary>Configuração salva em %AppData%\DockWin\config.json.</summary>
+    /// <summary>Onde uma parte da ilha de status aparece (gravado como número: 0, 1, 2).</summary>
+    internal enum IslandWhere
+    {
+        Hidden = 0,
+        Primary = 1,
+        All = 2,
+    }
+
     internal sealed class Settings
     {
         public const double MinSize = 32, MaxSize = 96, MaxMagnified = 140;
@@ -66,10 +74,28 @@ namespace DockWin
         [JsonPropertyName("appsPorTela")] public bool PerScreenApps { get; set; } = true;
         /// <summary>Mostra a prévia das janelas ao parar o mouse num app aberto.</summary>
         [JsonPropertyName("previaJanelas")] public bool WindowPreview { get; set; } = true;
-        /// <summary>Ilha no canto direito da tela principal: relógio, central de controle e sino do NotchyWin.</summary>
-        [JsonPropertyName("barraStatus")] public bool ShowStatus { get; set; } = true;
-        /// <summary>Ícones da bandeja na ilha (só com a barra do Windows escondida: com ela visível, a bandeja é dela).</summary>
-        [JsonPropertyName("iconesBandeja")] public bool ShowTray { get; set; } = true;
+        // ----- ilha de status (canto direito, na altura do Dock): três partes, cada uma oculta, só na tela principal
+        // ou em todas as telas (nos Docks de cada tela)
+
+        /// <summary>Relógio (clique: calendário).</summary>
+        [JsonPropertyName("ilhaRelogio")] public IslandWhere ClockWhere { get; set; } = IslandWhere.Primary;
+        /// <summary>Rede e som (clique: central de controle com Wi-Fi, Bluetooth, brilho, volume, música).</summary>
+        [JsonPropertyName("ilhaControles")] public IslandWhere ControlsWhere { get; set; } = IslandWhere.Primary;
+        /// <summary>Ícones da bandeja + "^" (só com a barra do Windows escondida: com ela visível, a bandeja é dela).</summary>
+        [JsonPropertyName("ilhaBandeja")] public IslandWhere TrayWhere { get; set; } = IslandWhere.Primary;
+
+        /// <summary>Versões antigas: a ilha inteira ligada/desligada. Lido uma vez e convertido nas três opções acima.</summary>
+        [JsonPropertyName("barraStatus"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? LegacyShowStatus { get; set; }
+        /// <summary>Versões antigas: ícones da bandeja ligados/desligados. Convertido em <see cref="TrayWhere"/>.</summary>
+        [JsonPropertyName("iconesBandeja"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? LegacyShowTray { get; set; }
+
+        /// <summary>A parte da ilha aparece no Dock desta tela?</summary>
+        public static bool On(IslandWhere where, bool primary) => where == IslandWhere.All || where == IslandWhere.Primary && primary;
+        /// <summary>Alguma parte da ilha aparece em alguma tela (a bandeja só conta com a barra do Windows escondida).</summary>
+        [JsonIgnore] public bool AnyIsland => ClockWhere != IslandWhere.Hidden || ControlsWhere != IslandWhere.Hidden || TrayWanted;
+        [JsonIgnore] public bool TrayWanted => TrayWhere != IslandWhere.Hidden && HideTaskbar;
         /// <summary>
         /// Ícones da bandeja à mostra na ilha, na ordem (chave de <see cref="TrayHost.Key"/>); o resto fica no "^".
         /// null = ainda não escolheu: segue o que está à mostra na barra do Windows.
@@ -168,6 +194,12 @@ namespace DockWin
             }
             if (LegacyDownloads == true) AddDownloads();
             LegacyDownloads = null;
+            if (LegacyShowStatus == false) ClockWhere = ControlsWhere = TrayWhere = IslandWhere.Hidden;
+            if (LegacyShowTray == false) TrayWhere = IslandWhere.Hidden;
+            LegacyShowStatus = LegacyShowTray = null;
+            if (!Enum.IsDefined(ClockWhere)) ClockWhere = IslandWhere.Primary;
+            if (!Enum.IsDefined(ControlsWhere)) ControlsWhere = IslandWhere.Primary;
+            if (!Enum.IsDefined(TrayWhere)) TrayWhere = IslandWhere.Primary;
             IconSize = Math.Clamp(double.IsFinite(IconSize) ? IconSize : 54, MinSize, MaxSize);
             MagnifiedSize = Math.Clamp(double.IsFinite(MagnifiedSize) ? MagnifiedSize : 92, IconSize, MaxMagnified);
         }

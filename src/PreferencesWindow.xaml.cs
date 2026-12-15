@@ -53,17 +53,21 @@ namespace DockWin
                 RunningSwitch.IsChecked = _settings.ShowRunning;
                 WinPinsSwitch.IsChecked = _settings.FollowWindowsPins;
                 PreviewSwitch.IsChecked = _settings.WindowPreview;
-                StatusSwitch.IsChecked = _settings.ShowStatus;
-                TraySwitch.IsChecked = _settings.ShowTray;
+                SetWhere(_settings.ClockWhere, ClockOff, ClockPrimary, ClockAll);
+                SetWhere(_settings.ControlsWhere, ControlsOff, ControlsPrimary, ControlsAll);
+                SetWhere(_settings.TrayWhere, TrayOff, TrayPrimary, TrayAll);
+                // "todas as telas" só existe com um Dock em cada tela
+                foreach (var all in new[] { ClockAll, ControlsAll, TrayAll })
+                {
+                    all.IsEnabled = _settings.AllScreens;
+                    all.Opacity = _settings.AllScreens ? 1 : 0.45;
+                }
                 // com a barra do Windows à mostra, os ícones ficam na bandeja dela
-                bool trayPossible = _settings.ShowStatus && _settings.HideTaskbar;
-                TrayRow.IsEnabled = trayPossible;
-                TrayRow.Opacity = trayPossible ? 1 : 0.45;
-                TrayDesc.Text = !_settings.ShowStatus
-                    ? "Precisa do “Relógio e controles” ligado."
-                    : !_settings.HideTaskbar
-                        ? "Só com “Esconder a barra de tarefas do Windows” ligado (senão os ícones ficam na bandeja dela)."
-                        : "Os ícones do lado do relógio do Windows vão para a ilha. Os que você não escolher ficam no “^”.";
+                TrayRow.IsEnabled = _settings.HideTaskbar;
+                TrayRow.Opacity = _settings.HideTaskbar ? 1 : 0.45;
+                TrayDesc.Text = !_settings.HideTaskbar
+                    ? "Só com “Esconder a barra de tarefas do Windows” ligado (senão os ícones ficam na bandeja dela)."
+                    : "Os ícones do lado do relógio do Windows vão para a ilha. Os que você não escolher ficam no “^”.";
                 ScreensSwitch.IsChecked = _settings.AllScreens;
                 PerScreenSwitch.IsChecked = _settings.PerScreenApps;
                 PerScreenRow.IsEnabled = _settings.AllScreens; // só faz sentido com um Dock em cada tela
@@ -106,6 +110,17 @@ namespace DockWin
             _sliderApply.Start();
         }
 
+        /// <summary>Partes da ilha: Oculto / Tela principal / Todas as telas.</summary>
+        static void SetWhere(IslandWhere w, RadioButton off, RadioButton primary, RadioButton all)
+        {
+            off.IsChecked = w == IslandWhere.Hidden;
+            primary.IsChecked = w == IslandWhere.Primary;
+            all.IsChecked = w == IslandWhere.All;
+        }
+
+        static IslandWhere Where(RadioButton off, RadioButton primary, RadioButton all) =>
+            all.IsChecked == true ? IslandWhere.All : primary.IsChecked == true ? IslandWhere.Primary : IslandWhere.Hidden;
+
         void Option_Click(object sender, RoutedEventArgs e)
         {
             if (_loading) return;
@@ -117,8 +132,9 @@ namespace DockWin
                 s.ShowRunning = v(RunningSwitch);
                 s.FollowWindowsPins = v(WinPinsSwitch);
                 s.WindowPreview = v(PreviewSwitch);
-                s.ShowStatus = v(StatusSwitch);
-                s.ShowTray = v(TraySwitch);
+                s.ClockWhere = Where(ClockOff, ClockPrimary, ClockAll);
+                s.ControlsWhere = Where(ControlsOff, ControlsPrimary, ControlsAll);
+                s.TrayWhere = Where(TrayOff, TrayPrimary, TrayAll);
                 s.AllScreens = v(ScreensSwitch);
                 s.PerScreenApps = v(PerScreenSwitch);
                 s.ShowStart = v(StartSwitch);
@@ -147,8 +163,9 @@ namespace DockWin
         void Close_Click(object sender, RoutedEventArgs e) => Close();
 
         /// <summary>Modo --captura.</summary>
-        internal void SaveImage(string file)
+        internal void SaveImage(string file, double scroll = 0)
         {
+            Scroll.ScrollToVerticalOffset(scroll);
             UpdateLayout();
             double dpi = VisualTreeHelper.GetDpi(this).PixelsPerInchX;
             double scale = dpi / 96.0;

@@ -60,7 +60,7 @@
                 <Button Style="{StaticResource CloseBtn}" HorizontalAlignment="Right" VerticalAlignment="Top" Click="Close_Click" ToolTip="Fechar" />
             </Grid>
 
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,0,6,0">
+            <ScrollViewer x:Name="Scroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,0,6,0">
                 <StackPanel Margin="20,0,14,8">
 
                     <TextBlock Text="APARÊNCIA" Style="{StaticResource Group}" />
@@ -155,27 +155,45 @@
                             </Grid>
                             <Border Style="{StaticResource RowLine}" />
                             <Grid Style="{StaticResource Row}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,12,0">
-                                    <TextBlock Text="Relógio e controles" Style="{StaticResource RowTitle}" />
-                                    <TextBlock Text="No canto da tela principal: relógio e calendário, rede, volume, brilho, música e o sino do NotchyWin." Style="{StaticResource RowDesc}" />
+                                <StackPanel>
+                                    <TextBlock Text="Relógio" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Hora e data, no canto direito, na altura do Dock. Clique: calendário." Style="{StaticResource RowDesc}" />
+                                    <Border Style="{StaticResource SegmentBox}" HorizontalAlignment="Left" Margin="0,8,0,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="ClockOff" GroupName="IslandClock" Content="Oculto" Style="{StaticResource Segment}" Click="Option_Click" />
+                                            <RadioButton x:Name="ClockPrimary" GroupName="IslandClock" Content="Tela principal" Style="{StaticResource Segment}" Click="Option_Click" />
+                                            <RadioButton x:Name="ClockAll" GroupName="IslandClock" Content="Todas as telas" Style="{StaticResource Segment}" Click="Option_Click" />
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
-                                <CheckBox x:Name="StatusSwitch" Grid.Column="1" Style="{StaticResource Switch}" Click="Option_Click" />
+                            </Grid>
+                            <Border Style="{StaticResource RowLine}" />
+                            <Grid Style="{StaticResource Row}">
+                                <StackPanel>
+                                    <TextBlock Text="Rede e som" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Ícones de rede e volume (a roda do mouse muda o volume). Clique: central de controle com Wi-Fi, Bluetooth, brilho, volume e música." Style="{StaticResource RowDesc}" />
+                                    <Border Style="{StaticResource SegmentBox}" HorizontalAlignment="Left" Margin="0,8,0,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="ControlsOff" GroupName="IslandControls" Content="Oculto" Style="{StaticResource Segment}" Click="Option_Click" />
+                                            <RadioButton x:Name="ControlsPrimary" GroupName="IslandControls" Content="Tela principal" Style="{StaticResource Segment}" Click="Option_Click" />
+                                            <RadioButton x:Name="ControlsAll" GroupName="IslandControls" Content="Todas as telas" Style="{StaticResource Segment}" Click="Option_Click" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
                             </Grid>
                             <Border Style="{StaticResource RowLine}" />
                             <Grid x:Name="TrayRow" Style="{StaticResource Row}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,12,0">
+                                <StackPanel>
                                     <TextBlock Text="Ícones da bandeja" Style="{StaticResource RowTitle}" />
                                     <TextBlock x:Name="TrayDesc" Text="Os ícones do lado do relógio do Windows vão para a ilha. Os que você não escolher ficam no &#x201C;^&#x201D;." Style="{StaticResource RowDesc}" />
+                                    <Border Style="{StaticResource SegmentBox}" HorizontalAlignment="Left" Margin="0,8,0,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="TrayOff" GroupName="IslandTray" Content="Oculto" Style="{StaticResource Segment}" Click="Option_Click" />
+                                            <RadioButton x:Name="TrayPrimary" GroupName="IslandTray" Content="Tela principal" Style="{StaticResource Segment}" Click="Option_Click" />
+                                            <RadioButton x:Name="TrayAll" GroupName="IslandTray" Content="Todas as telas" Style="{StaticResource Segment}" Click="Option_Click" />
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
-                                <CheckBox x:Name="TraySwitch" Grid.Column="1" Style="{StaticResource Switch}" Click="Option_Click" />
                             </Grid>
                             <Border Style="{StaticResource RowLine}" />
                             <Grid Style="{StaticResource Row}">

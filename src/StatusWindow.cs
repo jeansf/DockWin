@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows;
@@ -127,14 +127,15 @@ namespace DockWin
         readonly Grid _root = new();
         readonly Border _shelf;
         readonly StackPanel _row = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        readonly Border _bellSeg, _quickSeg, _clockSeg, _chevronSeg;
+        readonly Border _quickSeg, _clockSeg, _chevronSeg;
         readonly StackPanel _trayPanel = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         readonly TextBlock _chevronGlyph;
         TrayHost? _trayHost;
         TrayOverflowWindow? _overflow;
         double _segH = 40;
-        readonly TextBlock _bellGlyph, _badgeText, _netGlyph, _volGlyph, _timeText, _dateText;
-        readonly Border _badge;
+        readonly TextBlock _netGlyph, _volGlyph, _timeText, _dateText;
+        /// <summary>Partes à mostra nesta tela (o Dock decide pelas opções: ver <see cref="SetParts"/>).</summary>
+        bool _showClock = true, _showControls = true, _showTray = true;
         readonly TranslateTransform _slide = new();
         readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
 
@@ -183,32 +184,6 @@ namespace DockWin
             Media = new MediaControl(Dispatcher);
             Media.Start();
 
-            // sino do NotchyWin (só com ele aberto)
-            _bellGlyph = Ui.Glyph("", 16);
-            _badgeText = new TextBlock { FontSize = 10, Foreground = Brushes.White, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
-            _badge = new Border
-            {
-                Background = Ui.Accent,
-                CornerRadius = new CornerRadius(7),
-                MinWidth = 14,
-                Height = 14,
-                Padding = new Thickness(3, 0, 3, 0),
-                Child = _badgeText,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, -7, -9, 0),
-                Visibility = Visibility.Collapsed,
-                IsHitTestVisible = false,
-            };
-            // a grade fica do tamanho do sino (centrada), para o contador encostar no sino e não no topo do botão
-            var bell = new Grid { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Children = { _bellGlyph, _badge } };
-            _bellSeg = Segment(bell, NotchyLink.ShowUnread);
-            _bellSeg.Visibility = Visibility.Collapsed;
-            _bellSeg.ToolTip = "";
-            _bellSeg.ToolTipOpening += (_, _) => _bellSeg.ToolTip = _notchy is { } n
-                ? (n.Paused ? "Notificações pausadas" : n.Unread == 0 ? "Nenhuma notificação não lida" : n.Unread == 1 ? "1 notificação não lida" : $"{n.Unread} notificações não lidas")
-                : "NotchyWin";
-
             // rede + volume: abre a central de controle; a roda do mouse muda o volume
             _netGlyph = Ui.Glyph("", 16);
             _volGlyph = Ui.Glyph("", 16);
@@ -242,7 +217,6 @@ namespace DockWin
 
             _row.Children.Add(_chevronSeg);
             _row.Children.Add(_trayPanel);
-            _row.Children.Add(_bellSeg);
             _row.Children.Add(_quickSeg);
             _row.Children.Add(_clockSeg);
 
@@ -264,7 +238,7 @@ namespace DockWin
             {
                 if (TrayView.IsInside(e.OriginalSource)) return; // o menu é o do app dono do ícone
                 e.Handled = true;
-                ShowMenu(_bellSeg.IsMouseOver);
+                ShowMenu();
             };
             _shelf.SizeChanged += (_, _) => Reposition();
             _root.Children.Add(_shelf);
@@ -318,7 +292,7 @@ namespace DockWin
         void RebuildTray()
         {
             _trayPanel.Children.Clear();
-            if (_trayHost == null)
+            if (_trayHost == null || !_showTray)
             {
                 _chevronSeg.Visibility = Visibility.Collapsed;
                 return;
@@ -388,13 +362,11 @@ namespace DockWin
                 _timeText.FontSize = t;
                 _dateText.FontSize = Math.Max(11, t * 0.78);
                 double g = Math.Clamp(shelfH * 0.28, 16, 20);
-                _bellGlyph.FontSize = _netGlyph.FontSize = _volGlyph.FontSize = g;
-                // contador encostado no canto de cima à direita do sino (sobrepõe um pouco, como no macOS/iOS)
-                _badge.Margin = new Thickness(0, -g * 0.34, -g * 0.42, 0);
+                _netGlyph.FontSize = _volGlyph.FontSize = g;
                 double pad = Math.Clamp(shelfH * 0.09, 4, 8);
                 _shelf.Padding = new Thickness(pad, 0, pad, 0);
                 _segH = Math.Max(30, shelfH - 2 * pad - 2);
-                foreach (var seg in new[] { _bellSeg, _quickSeg, _clockSeg, _chevronSeg })
+                foreach (var seg in new[] { _quickSeg, _clockSeg, _chevronSeg })
                 {
                     seg.Height = _segH;
                     seg.Padding = new Thickness(Math.Clamp(shelfH * 0.15, 8, 12), 0, Math.Clamp(shelfH * 0.15, 8, 12), 0);
@@ -474,7 +446,7 @@ namespace DockWin
             UpdateClock(force: false);
             _center?.RefreshClock();
             _calendar?.RefreshClock();
-            if (++_ticks % 2 == 0) UpdateNotchy();
+            if (++_ticks % 2 == 0 && _center != null) UpdateNotchy();
             if (_ticks % 30 == 0) RefreshNetwork();
         }
 
@@ -504,24 +476,31 @@ namespace DockWin
         internal static string VolumeGlyph(float level, bool muted) =>
             muted ? "" : level <= 0.005f ? "" : level < 0.34f ? "" : level < 0.67f ? "" : "";
 
+        /// <summary>Estado do NotchyWin, para o botão "Não perturbe" da central (o sino saiu da ilha: o NotchyWin tem o dele).</summary>
         internal void UpdateNotchy()
         {
-            var state = NotchyLink.ReadState();
-            bool was = _bellSeg.Visibility == Visibility.Visible;
-            _notchy = state;
-            if (state is { } s)
-            {
-                _bellSeg.Visibility = Visibility.Visible;
-                _bellGlyph.Text = s.Paused ? "" : "";
-                _bellGlyph.Opacity = s.Paused ? 0.6 : 1;
-                _badge.Visibility = s.Unread > 0 && !s.Paused ? Visibility.Visible : Visibility.Collapsed;
-                _badgeText.Text = s.Unread > 99 ? "99+" : s.Unread.ToString(CultureInfo.InvariantCulture);
-            }
-            else _bellSeg.Visibility = Visibility.Collapsed;
-            if (was != (_bellSeg.Visibility == Visibility.Visible)) Reposition();
-            _center?.UpdateNotchy(state);
+            _notchy = NotchyLink.ReadState();
+            _center?.UpdateNotchy(_notchy);
         }
 
+        /// <summary>
+        /// Quais partes aparecem nesta tela: relógio, rede e som (central de controle), ícones da bandeja.
+        /// Chamado pelo Dock a cada posicionamento; só refaz o que mudou.
+        /// </summary>
+        public void SetParts(bool clock, bool controls, bool tray)
+        {
+            if (clock == _showClock && controls == _showControls && tray == _showTray) return;
+            _showClock = clock;
+            _showControls = controls;
+            _showTray = tray;
+            _clockSeg.Visibility = clock ? Visibility.Visible : Visibility.Collapsed;
+            _quickSeg.Visibility = controls ? Visibility.Visible : Visibility.Collapsed;
+            if (!clock) _calendar?.Close();
+            if (!controls) _center?.Close();
+            if (!tray) _overflow?.Close();
+            RebuildTray();
+            Reposition();
+        }
         void OnNetworkChanged(object? sender) => Dispatcher.BeginInvoke(RefreshNetwork);
 
         async void RefreshNetwork()
@@ -625,7 +604,7 @@ namespace DockWin
             _overflow?.Close();
         }
 
-        void ShowMenu(bool onBell)
+        void ShowMenu()
         {
             var menu = new ContextMenu();
             MenuItem Item(string text, Action a)
@@ -634,19 +613,7 @@ namespace DockWin
                 mi.Click += (_, _) => a();
                 return mi;
             }
-            if (onBell && _notchy is { } n)
-            {
-                menu.Items.Add(Item("Mostrar não lidas", NotchyLink.ShowUnread));
-                menu.Items.Add(Item("Histórico de notificações…", NotchyLink.OpenHistory));
-                menu.Items.Add(new MenuItem { Header = "Pausar notificações", IsCheckable = true, IsChecked = n.Paused });
-                ((MenuItem)menu.Items[2]).Click += (_, _) =>
-                {
-                    NotchyLink.TogglePause();
-                    Delay(400, UpdateNotchy);
-                };
-                menu.Items.Add(new Separator());
-            }
-            if (_trayHost != null)
+            if (_trayHost != null && _showTray)
             {
                 menu.Items.Add(Item("Escolher ícones da bandeja…", () => ToggleOverflow(choosing: true)));
                 menu.Items.Add(new Separator());
@@ -656,14 +623,15 @@ namespace DockWin
             menu.Items.Add(Item("Configurações de data e hora", () => Native.OpenUri("ms-settings:dateandtime")));
             menu.Items.Add(new Separator());
             menu.Items.Add(Item("Preferências do Dock…", _app.ShowPreferences));
-            menu.Items.Add(Item("Ocultar o relógio e os controles", () => _app.ChangeSetting(s => s.ShowStatus = false)));
+            if (_showClock) menu.Items.Add(Item("Ocultar o relógio", () => _app.ChangeSetting(s => s.ClockWhere = IslandWhere.Hidden)));
+            if (_showControls) menu.Items.Add(Item("Ocultar rede e som", () => _app.ChangeSetting(s => s.ControlsWhere = IslandWhere.Hidden)));
+            if (_trayHost != null && _showTray) menu.Items.Add(Item("Ocultar os ícones da bandeja", () => _app.ChangeSetting(s => s.TrayWhere = IslandWhere.Hidden)));
             menu.PlacementTarget = _shelf;
             menu.Placement = PlacementMode.MousePoint;
             menu.Opened += (_, _) => _menuOpen = true;
             menu.Closed += (_, _) => _menuOpen = false;
             menu.IsOpen = true;
         }
-
         internal void Delay(int ms, Action a)
         {
             var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };

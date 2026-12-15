@@ -548,10 +548,18 @@ namespace DockWin
             Kick();
         }
 
-        /// <summary>Cria, posiciona, mostra/esconde ou fecha a ilha de status (só no Dock da tela principal).</summary>
+        /// <summary>
+        /// Cria, posiciona, mostra/esconde ou fecha a ilha de status deste Dock. Cada parte (relógio, rede e som,
+        /// bandeja) aparece oculta, só na tela principal ou em todas, conforme as opções.
+        /// </summary>
         void SyncStatus(int bottomPx)
         {
-            bool want = !_demo && IsPrimary && _settings.ShowStatus && !_closingForGood && !_app.IsQuitting;
+            bool primary = IsPrimary;
+            bool clock = Settings.On(_settings.ClockWhere, primary);
+            bool controls = Settings.On(_settings.ControlsWhere, primary);
+            // bandeja: só com a barra do Windows escondida e com a nossa bandeja ligada (senão ficaria uma ilha vazia)
+            bool tray = Settings.On(_settings.TrayWhere, primary) && _settings.HideTaskbar && _app.TrayIcons != null;
+            bool want = !_demo && (clock || controls || tray) && !_closingForGood && !_app.IsQuitting;
             if (!want)
             {
                 _status?.CloseForGood();
@@ -573,6 +581,7 @@ namespace DockWin
                     return;
                 }
             }
+            _status.SetParts(clock, controls, tray);
             _status.Place(_monitor, bottomPx, _scale, ShelfH, Shelf.CornerRadius.TopLeft, BottomGap);
             _status.SetVisible(!_hiddenForFullscreen && !_hiddenEmpty);
         }
@@ -1421,7 +1430,8 @@ namespace DockWin
             if (_settings.AllScreens)
                 menu.Items.Add(Check("Cada tela com os seus apps", _settings.PerScreenApps, v => _app.ChangeSetting(s => s.PerScreenApps = v)));
             menu.Items.Add(Check("Prévia das janelas", _settings.WindowPreview, v => _app.ChangeSetting(s => s.WindowPreview = v)));
-            menu.Items.Add(Check("Relógio e controles", _settings.ShowStatus, v => _app.ChangeSetting(s => s.ShowStatus = v)));
+            menu.Items.Add(Check("Relógio", _settings.ClockWhere != IslandWhere.Hidden, v => _app.ChangeSetting(s => s.ClockWhere = v ? IslandWhere.Primary : IslandWhere.Hidden)));
+            menu.Items.Add(Check("Rede e som", _settings.ControlsWhere != IslandWhere.Hidden, v => _app.ChangeSetting(s => s.ControlsWhere = v ? IslandWhere.Primary : IslandWhere.Hidden)));
             menu.Items.Add(new Separator());
             menu.Items.Add(Item("Preferências do Dock…", "", _app.ShowPreferences));
             menu.Items.Add(new Separator());

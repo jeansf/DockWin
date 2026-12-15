@@ -22,7 +22,7 @@ Dock elegante estilo macOS para o Windows 10/11. Fica no pé da tela com os seus
 
 ## Relógio e controles
 
-No canto direito da tela principal, na altura do Dock, fica uma ilha com o relógio, a rede, o volume e (com o [NotchyWin](https://github.com/jeansf/NotchyWin) aberto) um sino com as notificações não lidas. Ela some junto com o Dock (tela cheia, ocultar automaticamente).
+No canto direito da tela, na altura do Dock, fica uma ilha com o relógio, a rede e o volume (e os ícones da bandeja, mais abaixo). Ela some junto com o Dock (tela cheia, ocultar automaticamente). Cada parte pode ficar oculta, só na tela principal ou em todas as telas: veja as [Preferências](#preferências).
 
 | Central de controle | Calendário |
 |---|---|
@@ -30,15 +30,14 @@ No canto direito da tela principal, na altura do Dock, fica uma ilha com o reló
 
 - **Rede e volume** abrem a **central de controle**:
   - **Wi-Fi** e **Bluetooth** ligam e desligam com um clique. O botão direito abre a página certa das Configurações. Sem Wi-Fi, o primeiro botão mostra a rede cabeada.
-  - **Não perturbe** pausa os avisos do NotchyWin.
+  - **Não perturbe** pausa os avisos do [NotchyWin](https://github.com/jeansf/NotchyWin) (com ele aberto).
   - **Luz noturna** abre a página das Configurações.
-  - **Brilho** de cada monitor, pelo próprio cabo (DDC/CI). Monitor que não aceita, ou com o DDC/CI desligado no menu dele, não aparece.
+  - **Brilho** dos monitores, pelo próprio cabo (DDC/CI): um controle só deixa todas as telas com o mesmo brilho; **Por tela** abre um controle para cada monitor. Monitor que não aceita, ou com o DDC/CI desligado no menu dele, não aparece.
   - **Volume** com mudo e troca da saída de som (clique no nome do dispositivo).
   - **Tocando agora**, com capa, voltar, tocar/pausar e avançar. Funciona com Spotify, navegadores e outros players.
 - A **roda do mouse** em cima do volume aumenta e diminui o som.
 - O **relógio** abre o calendário do mês. As setas ou a roda do mouse trocam de mês; clicar no nome do mês volta para hoje.
-- No **sino**, um clique mostra as não lidas na ilha do NotchyWin. O botão direito tem o histórico e "Pausar notificações". O sino precisa de um NotchyWin atualizado, já com a integração com o DockWin.
-- O botão direito na ilha tem atalhos para as Configurações e "Ocultar o relógio e os controles".
+- O botão direito na ilha tem atalhos para as Configurações e para ocultar o relógio, a rede e som ou os ícones da bandeja.
 
 ### Ícones da bandeja
 
@@ -64,8 +63,7 @@ Clique no ícone da bandeja ou botão direito num espaço vazio do Dock › **Pr
 | Animar ao abrir apps | O ícone pula enquanto o app abre. |
 | Apps abertos / Botão Iniciar / Lixeira | O que aparece no Dock. Pastas e arquivos: solte no Dock (e arraste para fora para tirar). |
 | Prévia das janelas | Miniaturas ao vivo ao parar o mouse num app aberto. |
-| Relógio e controles | A ilha no canto da tela principal (relógio, central de controle, sino do NotchyWin). |
-| Ícones da bandeja | Os ícones do lado do relógio do Windows na ilha. Só com a barra do Windows escondida (com ela à mostra, os ícones ficam nela). |
+| Relógio / Rede e som / Ícones da bandeja | As três partes da ilha no canto direito, cada uma **Oculto**, **Tela principal** ou **Todas as telas** (esta, com "Um Dock em cada tela"). Rede e som abre a central de controle. Os ícones da bandeja só com a barra do Windows escondida (com ela à mostra, os ícones ficam nela). |
 | Fixados na barra do Windows | O que você fixar na barra de tarefas do Windows ("Fixar na barra de tarefas") aparece no Dock, e sai quando desafixado lá. Tirou do Dock? Não volta enquanto continuar fixado no Windows. |
 | Iniciar em todas as telas | O botão Iniciar também nos Docks das outras telas (com "Um Dock em cada tela"); abre o Iniciar do DockWin na tela do clique. |
 | Tecla Windows abre este Iniciar | A tecla Windows sozinha abre o Iniciar do DockWin (ligado por padrão). Desligado, abre o do Windows. |
