@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- APIs do Windows 10/11 (rede, Wi-Fi/Bluetooth, música tocando) na barra de status -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- Roda em qualquer .NET Desktop Runtime 8 ou mais novo -->
+    <RollForward>LatestMajor</RollForward>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <AssemblyName>DockWin</AssemblyName>
+    <RootNamespace>DockWin</RootNamespace>
+    <Product>DockWin</Product>
+    <Version>1.0.0</Version>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ManagedShell" Version="0.0.379" />
+    <!--
+      O ManagedShell traz o System.Data.OleDb, que traz estas três em versão 8.0. Elas já vêm no Windows Desktop
+      Runtime: a cópia do app (8.0) ganharia da do runtime e, rodando no .NET 10 (RollForward), o WPF não abre.
+    -->
+    <PackageReference Include="System.Configuration.ConfigurationManager" Version="8.0.1" ExcludeAssets="runtime" />
+    <PackageReference Include="System.Diagnostics.EventLog" Version="8.0.1" ExcludeAssets="runtime" />
+    <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="8.0.1" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+</Project>

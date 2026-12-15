@@ -1,0 +1,1008 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using Windows.Devices.Radios;
+using MsTray = ManagedShell.WindowsTray;
+
+namespace DockWin
+{
+    /// <summary>
+    /// Janela que abre por cima da ilha de status (central de controle, calendário). Ao contrário do Dock, recebe o
+    /// foco (teclado, Esc) e fecha quando perde o foco, como os painéis do Windows.
+    /// </summary>
+    internal abstract class FlyoutWindow : Window
+    {
+        const double Shadow = 22;
+        protected readonly Border Panel;
+        readonly TranslateTransform _enter = new();
+        IntPtr _hwnd;
+        int _rightPx, _bottomPx;
+        double _scale = 1;
+        bool _closing;
+
+        protected FlyoutWindow(double width)
+        {
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ResizeMode = ResizeMode.NoResize;
+            ShowInTaskbar = false;
+            Topmost = true;
+            SizeToContent = SizeToContent.Height;
+            Width = width + 2 * Shadow;
+            Left = Top = -20000;
+            FontFamily = Ui.TextFont;
+            UseLayoutRounding = true;
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+
+            Panel = new Border
+            {
+                Margin = new Thickness(Shadow),
+                CornerRadius = new CornerRadius(16),
+                Background = Ui.Panel,
+                BorderBrush = Ui.Rim,
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(12),
+                Opacity = 0,
+                RenderTransform = _enter,
+                Effect = new DropShadowEffect { BlurRadius = 30, ShadowDepth = 6, Direction = 270, Opacity = 0.5 },
+            };
+            Content = Panel;
+
+            SourceInitialized += (_, _) =>
+            {
+                _hwnd = new WindowInteropHelper(this).Handle;
+                Native.MakeToolWindow(_hwnd, noActivate: false);
+                PreviewWindow.ExcludeFromPeek(_hwnd);
+            };
+            SizeChanged += (_, _) => Place();
+            Deactivated += (_, _) =>
+            {
+                if (KeepOpenOnDeactivate()) return;
+                SafeClose();
+            };
+            KeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Escape) SafeClose();
+            };
+        }
+
+        /// <summary>Perdeu o foco: true = continua aberta (quem decide fechar depois é a própria janela).</summary>
+        protected virtual bool KeepOpenOnDeactivate() => false;
+
+        protected void SafeClose()
+        {
+            if (_closing) return;
+            _closing = true;
+            Dispatcher.BeginInvoke(Close);
+        }
+
+        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+        {
+            _closing = true;
+            base.OnClosing(e);
+        }
+
+        /// <summary>Abre com a borda direita do painel em <paramref name="rightPx"/> e a de baixo em <paramref name="bottomPx"/>.</summary>
+        public void ShowAt(int rightPx, int bottomPx, double scale)
+        {
+            _rightPx = rightPx;
+            _bottomPx = bottomPx;
+            _scale = scale;
+            Show();
+            Place();
+            Activate();
+            if (_hwnd != IntPtr.Zero) Native.Activate(_hwnd);
+
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            Panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(130)));
+            _enter.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
+        }
+
+        void Place()
+        {
+            if (_hwnd == IntPtr.Zero || _rightPx == 0) return;
+            int w = (int)Math.Ceiling(ActualWidth * _scale), h = (int)Math.Ceiling(ActualHeight * _scale);
+            int s = (int)Math.Round(Shadow * _scale);
+            Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, _rightPx + s - w, _bottomPx + s - h, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        }
+
+        /// <summary>Chamado a cada segundo pela ilha.</summary>
+        public virtual void RefreshClock() { }
+
+        // ----- peças
+
+        protected static Border Card(UIElement child, double top = 8) => new()
+        {
+            Background = Ui.Tile,
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(12, 10, 12, 10),
+            Margin = new Thickness(0, top, 0, 0),
+            Child = child,
+        };
+
+        protected Slider NewSlider()
+        {
+            var s = new Slider { Minimum = 0, Maximum = 100, LargeChange = 10, SmallChange = 2 };
+            if (TryFindResource("Slider") is Style st) s.Style = st;
+            return s;
+        }
+
+        protected static Border Link(string text, Action onClick)
+        {
+            var t = Ui.Text(text, 12, Ui.Gray);
+            var b = Ui.Button(t, onClick, radius: 6, padding: new Thickness(8, 4, 8, 4));
+            b.MouseEnter += (_, _) => t.Foreground = Ui.White;
+            b.MouseLeave += (_, _) => t.Foreground = Ui.Gray;
+            return b;
+        }
+    }
+
+    /// <summary>Um botão grande da central de controle (Wi-Fi, Bluetooth…): círculo azul quando ligado.</summary>
+    internal sealed class QuickTile
+    {
+        public readonly Border Root;
+        readonly Border _circle;
+        readonly TextBlock _glyph, _title, _sub;
+
+        public QuickTile(string glyph, string title, Action onClick, Action? onRight)
+        {
+            _glyph = Ui.Glyph(glyph, 15);
+            _circle = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(16), Background = Ui.CircleOff, Child = _glyph };
+            _title = Ui.Text(title, 12.5, Ui.White, FontWeights.SemiBold);
+            _sub = Ui.Text("", 11, Ui.Gray);
+            var texts = new StackPanel { Margin = new Thickness(9, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _title, _sub } };
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition());
+            grid.Children.Add(_circle);
+            Grid.SetColumn(texts, 1);
+            grid.Children.Add(texts);
+            Root = new Border
+            {
+                Background = Ui.Tile,
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(8),
+                Margin = new Thickness(3),
+                Cursor = Cursors.Hand,
+                Child = grid,
+            };
+            Root.MouseEnter += (_, _) => Root.Background = Ui.TileHover;
+            Root.MouseLeave += (_, _) => Root.Background = Ui.Tile;
+            Root.MouseLeftButtonUp += (_, _) => onClick();
+            if (onRight != null)
+            {
+                Root.MouseRightButtonUp += (_, e) =>
+                {
+                    e.Handled = true;
+                    onRight();
+                };
+            }
+        }
+
+        public void Set(bool on, string sub, string? glyph = null, string? title = null)
+        {
+            _circle.Background = on ? Ui.Accent : Ui.CircleOff;
+            _sub.Text = sub;
+            if (glyph != null) _glyph.Text = glyph;
+            if (title != null) _title.Text = title;
+        }
+    }
+
+    /// <summary>
+    /// Central de controle: rede/Wi-Fi, Bluetooth, "não perturbe" do NotchyWin, luz noturna, brilho de cada monitor
+    /// (DDC/CI), volume com troca de saída e o que está tocando.
+    /// </summary>
+    internal sealed class ControlCenterWindow : FlyoutWindow
+    {
+        readonly App _app;
+        readonly StatusWindow _status;
+        readonly VolumeControl? _volume;
+        readonly MediaControl _media;
+
+        readonly UniformGrid _tiles = new() { Columns = 2, Margin = new Thickness(-3, -3, -3, 0) };
+        readonly QuickTile _netTile, _btTile, _dndTile, _nightTile;
+        Radio? _wifi, _bt;
+        NetInfo _net;
+
+        readonly StackPanel _brightRows = new();
+        readonly TextBlock _brightNote = Ui.Text("Lendo os monitores…", 11.5, Ui.Gray);
+
+        readonly Slider _volSlider;
+        readonly TextBlock _volGlyph = Ui.Glyph("", 15), _volPct = Ui.Text("", 11.5, Ui.Gray), _devName = Ui.Text("", 11.5, Ui.Gray);
+        readonly StackPanel _devices = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };
+        bool _updating;
+
+        readonly Border _mediaCard;
+        readonly Image _cover = new() { Width = 46, Height = 46, Stretch = Stretch.UniformToFill };
+        readonly Border _coverBox;
+        readonly TextBlock _mediaTitle = Ui.Text("", 13, Ui.White, FontWeights.SemiBold), _mediaSub = Ui.Text("", 11.5, Ui.Gray);
+        readonly TextBlock _playGlyph = Ui.Glyph("", 16);
+
+        public ControlCenterWindow(App app, StatusWindow status) : base(330)
+        {
+            _app = app;
+            _status = status;
+            _volume = status.Volume;
+            _media = status.Media;
+            Title = "DockWin - Central de controle";
+
+            var stack = new StackPanel();
+
+            // ----- botões grandes
+            _netTile = new QuickTile("", "Rede", ToggleWifi, () => Native.OpenUri(_wifi != null ? "ms-settings:network-wifi" : "ms-settings:network-status"));
+            _btTile = new QuickTile("", "Bluetooth", ToggleBluetooth, () => Native.OpenUri("ms-settings:bluetooth"));
+            _dndTile = new QuickTile("", "Não perturbe", ToggleNotchy, NotchyLink.OpenHistory);
+            _nightTile = new QuickTile("", "Luz noturna", () => Open("ms-settings:nightlight"), null);
+            _nightTile.Set(false, "Configurações");
+            _btTile.Root.Visibility = Visibility.Collapsed;
+            _dndTile.Root.Visibility = Visibility.Collapsed;
+            _tiles.Children.Add(_netTile.Root);
+            _tiles.Children.Add(_btTile.Root);
+            _tiles.Children.Add(_dndTile.Root);
+            _tiles.Children.Add(_nightTile.Root);
+            stack.Children.Add(_tiles);
+            LoadRadios();
+
+            // ----- brilho
+            var brightHead = Ui.Text("Brilho", 12, Ui.Gray);
+            _brightNote.TextWrapping = TextWrapping.Wrap;
+            _brightNote.TextTrimming = TextTrimming.None;
+            _brightNote.Margin = new Thickness(0, 4, 0, 0);
+            stack.Children.Add(Card(new StackPanel { Children = { brightHead, _brightRows, _brightNote } }));
+            LoadBrightness();
+
+            // ----- som
+            var soundHead = new DockPanel { LastChildFill = false };
+            soundHead.Children.Add(Ui.Text("Som", 12, Ui.Gray));
+            var devBtn = Ui.Button(new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children = { _devName, Ui.Glyph("", 9, Ui.Gray) },
+            }, ToggleDevices, radius: 6, padding: new Thickness(6, 2, 4, 2));
+            ((TextBlock)((StackPanel)devBtn.Child).Children[1]).Margin = new Thickness(5, 1, 0, 0);
+            _devName.MaxWidth = 190;
+            DockPanel.SetDock(devBtn, Dock.Right);
+            soundHead.Children.Add(devBtn);
+
+            _volSlider = NewSlider();
+            _volSlider.ValueChanged += (_, e) =>
+            {
+                if (_updating || _volume == null) return;
+                if (_volume.Muted && e.NewValue > 0) _volume.Muted = false;
+                _volume.Level = (float)(e.NewValue / 100);
+            };
+            var muteBtn = Ui.Button(_volGlyph, () =>
+            {
+                if (_volume != null) _volume.Muted = !_volume.Muted;
+            }, radius: 8, padding: new Thickness(5));
+            var volRow = new Grid { Margin = new Thickness(-5, 4, 0, 0) };
+            volRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            volRow.ColumnDefinitions.Add(new ColumnDefinition());
+            volRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
+            _volSlider.Margin = new Thickness(6, 0, 6, 0);
+            _volPct.HorizontalAlignment = HorizontalAlignment.Right;
+            volRow.Children.Add(muteBtn);
+            Grid.SetColumn(_volSlider, 1);
+            volRow.Children.Add(_volSlider);
+            Grid.SetColumn(_volPct, 2);
+            volRow.Children.Add(_volPct);
+            stack.Children.Add(Card(new StackPanel { Children = { soundHead, volRow, _devices } }));
+            if (_volume != null) _volume.Changed += UpdateVolume;
+            UpdateVolume();
+
+            // ----- tocando agora
+            _coverBox = new Border
+            {
+                Width = 46,
+                Height = 46,
+                CornerRadius = new CornerRadius(8),
+                Background = Ui.CircleOff,
+                Child = Ui.Glyph("", 18, Ui.Gray),
+            };
+            var texts = new StackPanel { Margin = new Thickness(10, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _mediaTitle, _mediaSub } };
+            var buttons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    Ui.Button(Ui.Glyph("", 13), _media.Previous, radius: 8, padding: new Thickness(7)),
+                    Ui.Button(_playGlyph, _media.PlayPause, radius: 8, padding: new Thickness(7)),
+                    Ui.Button(Ui.Glyph("", 13), _media.Next, radius: 8, padding: new Thickness(7)),
+                },
+            };
+            var mediaGrid = new Grid();
+            mediaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            mediaGrid.ColumnDefinitions.Add(new ColumnDefinition());
+            mediaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            mediaGrid.Children.Add(_coverBox);
+            Grid.SetColumn(texts, 1);
+            mediaGrid.Children.Add(texts);
+            Grid.SetColumn(buttons, 2);
+            mediaGrid.Children.Add(buttons);
+            _mediaCard = Card(mediaGrid);
+            stack.Children.Add(_mediaCard);
+            _media.Changed += UpdateMedia;
+            UpdateMedia();
+
+            // ----- rodapé
+            var foot = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, -4, -4) };
+            foot.Children.Add(Link("Configurações", () => Open("ms-settings:")));
+            foot.Children.Add(Link("Preferências do Dock", () =>
+            {
+                Close();
+                _app.ShowPreferences();
+            }));
+            stack.Children.Add(foot);
+
+            Panel.Child = stack;
+            Closed += (_, _) =>
+            {
+                if (_volume != null) _volume.Changed -= UpdateVolume;
+                _media.Changed -= UpdateMedia;
+                if (_wifi != null) _wifi.StateChanged -= OnRadioChanged;
+                if (_bt != null) _bt.StateChanged -= OnRadioChanged;
+            };
+        }
+
+        void Open(string uri)
+        {
+            Close();
+            Native.OpenUri(uri);
+        }
+
+        // ----- rede e rádios
+
+        async void LoadRadios()
+        {
+            (_wifi, _bt) = await Radios.GetAsync();
+            if (_wifi != null) _wifi.StateChanged += OnRadioChanged;
+            if (_bt != null) _bt.StateChanged += OnRadioChanged;
+            UpdateRadios();
+        }
+
+        void OnRadioChanged(Radio sender, object args) => Dispatcher.BeginInvoke(UpdateRadios);
+
+        public void UpdateNetwork(NetInfo net)
+        {
+            _net = net;
+            UpdateRadios();
+        }
+
+        void UpdateRadios()
+        {
+            if (_wifi != null)
+            {
+                bool on = _wifi.State == RadioState.On;
+                string sub = !on ? "Desligado" : _net.Kind == NetKind.Wifi ? _net.Name : _net.Kind == NetKind.Ethernet ? "Usando o cabo" : "Não conectado";
+                _netTile.Set(on, sub, on && _net.Kind == NetKind.Wifi ? StatusWindow.NetGlyph(_net) : "", "Wi-Fi");
+            }
+            else
+            {
+                string sub = _net.Kind switch
+                {
+                    NetKind.Ethernet => _net.Internet ? "Conectado" : "Sem internet",
+                    NetKind.Wifi => _net.Name,
+                    _ => "Desconectado",
+                };
+                _netTile.Set(_net.Kind != NetKind.None && _net.Internet, sub, StatusWindow.NetGlyph(_net), "Rede");
+            }
+            if (_bt != null)
+            {
+                _btTile.Root.Visibility = Visibility.Visible;
+                _btTile.Set(_bt.State == RadioState.On, _bt.State == RadioState.On ? "Ligado" : "Desligado");
+            }
+        }
+
+        async void ToggleWifi()
+        {
+            if (_wifi == null)
+            {
+                Open("ms-settings:network-status");
+                return;
+            }
+            await Radios.SetAsync(_wifi, _wifi.State != RadioState.On);
+            UpdateRadios();
+        }
+
+        async void ToggleBluetooth()
+        {
+            if (_bt == null) return;
+            await Radios.SetAsync(_bt, _bt.State != RadioState.On);
+            UpdateRadios();
+        }
+
+        // ----- NotchyWin
+
+        public void UpdateNotchy((int Unread, bool Paused)? state)
+        {
+            if (state is { } s)
+            {
+                _dndTile.Root.Visibility = Visibility.Visible;
+                _dndTile.Set(s.Paused, s.Paused ? "Avisos pausados" : s.Unread == 0 ? "Desligado" : s.Unread == 1 ? "1 não lida" : $"{s.Unread} não lidas",
+                    s.Paused ? "" : "");
+            }
+            else _dndTile.Root.Visibility = Visibility.Collapsed;
+        }
+
+        void ToggleNotchy()
+        {
+            NotchyLink.TogglePause();
+            _status.Delay(400, _status.UpdateNotchy);
+        }
+
+        // ----- brilho
+
+        async void LoadBrightness()
+        {
+            List<BrightnessTarget> list;
+            try { list = await Task.Run(Brightness.Scan); }
+            catch (Exception ex)
+            {
+                Log.Error(ex);
+                list = new List<BrightnessTarget>();
+            }
+            if (!IsLoaded && !IsVisible) return;
+            _brightRows.Children.Clear();
+            if (list.Count == 0)
+            {
+                _brightNote.Text = "Nenhum monitor aceitou o ajuste pelo cabo. Ligue o DDC/CI no menu do monitor.";
+                return;
+            }
+            _brightNote.Visibility = Visibility.Collapsed;
+            foreach (var t in list)
+            {
+                var slider = NewSlider();
+                slider.Value = t.Percent;
+                slider.Margin = new Thickness(6, 0, 0, 0);
+                slider.ValueChanged += (_, e) => Brightness.Set(t, (int)Math.Round(e.NewValue));
+                var row = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition());
+                var icon = Ui.Glyph("", 15);
+                icon.Width = 26;
+                row.Children.Add(icon);
+                Grid.SetColumn(slider, 1);
+                row.Children.Add(slider);
+                if (t.Label.Length > 0)
+                {
+                    var label = Ui.Text(t.Label, 11, Ui.Gray);
+                    label.Margin = new Thickness(0, 6, 0, -4);
+                    _brightRows.Children.Add(label);
+                }
+                _brightRows.Children.Add(row);
+            }
+        }
+
+        // ----- som
+
+        void UpdateVolume()
+        {
+            _updating = true;
+            try
+            {
+                if (_volume == null || !_volume.Available)
+                {
+                    _volSlider.IsEnabled = false;
+                    _devName.Text = "Sem saída de som";
+                    _volPct.Text = "";
+                    _volGlyph.Text = "";
+                    return;
+                }
+                _volSlider.IsEnabled = true;
+                float level = _volume.Level;
+                bool muted = _volume.Muted;
+                _volSlider.Value = Math.Round(level * 100);
+                _volPct.Text = muted ? "mudo" : $"{Math.Round(level * 100)}%";
+                _volGlyph.Text = StatusWindow.VolumeGlyph(level, muted);
+                _devName.Text = _volume.DeviceName;
+                if (_devices.Visibility == Visibility.Visible) FillDevices();
+            }
+            finally { _updating = false; }
+        }
+
+        void ToggleDevices()
+        {
+            if (_devices.Visibility == Visibility.Visible)
+            {
+                _devices.Visibility = Visibility.Collapsed;
+                return;
+            }
+            FillDevices();
+            _devices.Visibility = Visibility.Visible;
+        }
+
+        void FillDevices()
+        {
+            _devices.Children.Clear();
+            if (_volume == null) return;
+            foreach (var d in _volume.Outputs().OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase))
+            {
+                bool current = d.Id == _volume.DeviceId;
+                var check = Ui.Glyph(current ? "" : "", 12, Ui.Accent);
+                check.Width = 22;
+                var name = Ui.Text(d.Name, 12.5, Ui.White, current ? FontWeights.SemiBold : FontWeights.Normal);
+                var detail = Ui.Text(d.Detail, 11, Ui.Gray);
+                var texts = new StackPanel { Children = { name } };
+                if (d.Detail.Length > 0 && d.Detail != d.Name) texts.Children.Add(detail);
+                var row = new Grid();
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition());
+                row.Children.Add(check);
+                Grid.SetColumn(texts, 1);
+                row.Children.Add(texts);
+                string id = d.Id;
+                _devices.Children.Add(Ui.Button(row, () =>
+                {
+                    _volume.SetDefault(id);
+                    _devices.Visibility = Visibility.Collapsed;
+                }, radius: 8, padding: new Thickness(4, 5, 6, 5)));
+            }
+        }
+
+        // ----- mídia
+
+        void UpdateMedia()
+        {
+            _mediaCard.Visibility = _media.HasSession ? Visibility.Visible : Visibility.Collapsed;
+            if (!_media.HasSession) return;
+            _mediaTitle.Text = _media.Title;
+            _mediaSub.Text = string.Join(" · ", new[] { _media.Artist, _media.Source }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            _playGlyph.Text = _media.Playing ? "" : "";
+            if (_media.Cover != null)
+            {
+                _cover.Source = _media.Cover;
+                _cover.Clip = new RectangleGeometry(new Rect(0, 0, 46, 46), 8, 8);
+                _coverBox.Child = _cover;
+                _coverBox.Background = Brushes.Transparent;
+            }
+            else
+            {
+                _coverBox.Child = Ui.Glyph("", 18, Ui.Gray);
+                _coverBox.Background = Ui.CircleOff;
+            }
+        }
+    }
+
+    /// <summary>Calendário do relógio: hora com segundos, data por extenso e o mês (setas ou roda do mouse para trocar).</summary>
+    internal sealed class CalendarWindow : FlyoutWindow
+    {
+        readonly TextBlock _time = Ui.Text("", 30, Ui.White, FontWeights.Light);
+        readonly TextBlock _date = Ui.Text("", 12.5, Ui.Gray);
+        readonly TextBlock _monthTitle = Ui.Text("", 13.5, Ui.White, FontWeights.SemiBold);
+        readonly UniformGrid _days = new() { Columns = 7, Rows = 6 };
+        DateTime _month;
+        DateTime _today = DateTime.Today;
+
+        public CalendarWindow() : base(296)
+        {
+            Title = "DockWin - Calendário";
+            _month = new DateTime(_today.Year, _today.Month, 1);
+            var stack = new StackPanel();
+            stack.Children.Add(_time);
+            _date.Margin = new Thickness(1, 0, 0, 2);
+            stack.Children.Add(_date);
+
+            var head = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 6) };
+            var nav = new StackPanel { Orientation = Orientation.Horizontal };
+            nav.Children.Add(Ui.Button(Ui.Glyph("", 11), () => Move(-1), radius: 6, padding: new Thickness(7)));
+            nav.Children.Add(Ui.Button(Ui.Glyph("", 11), () => Move(1), radius: 6, padding: new Thickness(7)));
+            DockPanel.SetDock(nav, Dock.Right);
+            head.Children.Add(nav);
+            var title = Ui.Button(_monthTitle, () =>
+            {
+                _month = new DateTime(_today.Year, _today.Month, 1);
+                Fill();
+            }, radius: 6, padding: new Thickness(6, 4, 6, 4));
+            title.HorizontalAlignment = HorizontalAlignment.Left;
+            title.ToolTip = "Voltar para hoje";
+            head.Children.Add(title);
+
+            var names = new UniformGrid { Columns = 7, Margin = new Thickness(0, 0, 0, 2) };
+            var f = CultureInfo.CurrentCulture.DateTimeFormat;
+            for (int i = 0; i < 7; i++)
+            {
+                var dow = (DayOfWeek)(((int)f.FirstDayOfWeek + i) % 7);
+                var t = Ui.Text(f.GetAbbreviatedDayName(dow).TrimEnd('.').Substring(0, 1).ToUpper(CultureInfo.CurrentCulture), 11, Ui.Gray);
+                t.HorizontalAlignment = HorizontalAlignment.Center;
+                names.Children.Add(t);
+            }
+            var grid = new StackPanel { Children = { head, names, _days } };
+            grid.MouseWheel += (_, e) => Move(e.Delta > 0 ? -1 : 1);
+            stack.Children.Add(Card(grid, top: 10));
+
+            var foot = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, -4, -4) };
+            foot.Children.Add(Link("Configurações de data e hora", () =>
+            {
+                Close();
+                Native.OpenUri("ms-settings:dateandtime");
+            }));
+            stack.Children.Add(foot);
+            Panel.Child = stack;
+            RefreshClock();
+            Fill();
+        }
+
+        public override void RefreshClock()
+        {
+            var now = DateTime.Now;
+            _time.Text = now.ToString("T", CultureInfo.CurrentCulture);
+            string d = Ui.LongDate(now);
+            _date.Text = d.Length > 0 ? char.ToUpper(d[0]) + d[1..] : d;
+            if (now.Date != _today)
+            {
+                _today = now.Date;
+                Fill();
+            }
+        }
+
+        void Move(int months)
+        {
+            _month = _month.AddMonths(months);
+            Fill();
+        }
+
+        void Fill()
+        {
+            var culture = CultureInfo.CurrentCulture;
+            string title = _month.ToString("MMMM 'de' yyyy", culture);
+            _monthTitle.Text = char.ToUpper(title[0]) + title[1..];
+            _days.Children.Clear();
+            int offset = ((int)_month.DayOfWeek - (int)culture.DateTimeFormat.FirstDayOfWeek + 7) % 7;
+            var start = _month.AddDays(-offset);
+            for (int i = 0; i < 42; i++)
+            {
+                var day = start.AddDays(i);
+                bool inMonth = day.Month == _month.Month;
+                bool today = day == _today;
+                var text = Ui.Text(day.Day.ToString(culture), 12.5, today ? Brushes.White : inMonth ? Ui.White : Ui.Gray,
+                    today ? FontWeights.SemiBold : FontWeights.Normal);
+                text.HorizontalAlignment = HorizontalAlignment.Center;
+                if (!inMonth) text.Opacity = 0.55;
+                _days.Children.Add(new Border
+                {
+                    Width = 30,
+                    Height = 30,
+                    Margin = new Thickness(1),
+                    CornerRadius = new CornerRadius(15),
+                    Background = today ? Ui.Accent : Brushes.Transparent,
+                    Child = text,
+                });
+            }
+        }
+    }
+
+    /// <summary>Botão de um ícone da bandeja: repassa o mouse ao app dono do ícone (menu, janela, dica dele).</summary>
+    internal static class TrayView
+    {
+        /// <summary>Marca dos botões de ícone (a ilha não abre o menu dela com o botão direito em cima deles).</summary>
+        public const string Tag = "bandeja";
+
+        public static Border Button(MsTray.NotifyIcon icon, double size, double height)
+        {
+            var img = new Image { Width = size, Height = size, Stretch = Stretch.Uniform, SnapsToDevicePixels = true };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            img.SetBinding(Image.SourceProperty, new Binding(nameof(MsTray.NotifyIcon.Icon)) { Source = icon });
+            double pad = Math.Clamp((height - size) / 2, 4, 8);
+            var b = new Border
+            {
+                Child = img,
+                Tag = Tag,
+                Height = height,
+                Padding = new Thickness(pad, 0, pad, 0),
+                CornerRadius = new CornerRadius(Math.Min(10, height / 3)),
+                Background = Ui.Clear,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            // a dica: a do app (sem a caixa vazia quando ele não tem)
+            b.ToolTip = "";
+            b.ToolTipOpening += (_, e) =>
+            {
+                string t = (icon.Title ?? "").Trim();
+                if (t.Length == 0) e.Handled = true;
+                else b.ToolTip = t;
+            };
+            b.MouseEnter += (_, _) =>
+            {
+                b.Background = Ui.Hover;
+                Place(b, icon);
+                TrayHost.MouseEnter(icon);
+            };
+            b.MouseLeave += (_, _) =>
+            {
+                b.Background = Ui.Clear;
+                TrayHost.MouseLeave(icon);
+            };
+            b.MouseMove += (_, _) => TrayHost.MouseMove(icon);
+            b.MouseDown += (_, e) =>
+            {
+                e.Handled = true;
+                b.Background = Ui.Pressed;
+                Place(b, icon);
+                TrayHost.MouseDown(icon, e.ChangedButton);
+            };
+            b.MouseUp += (_, e) =>
+            {
+                e.Handled = true;
+                b.Background = b.IsMouseOver ? Ui.Hover : Ui.Clear;
+                TrayHost.MouseUp(icon, e.ChangedButton);
+            };
+            return b;
+        }
+
+        /// <summary>Onde o ícone está (px da tela): o app pode abrir a janela dele ali.</summary>
+        static void Place(FrameworkElement e, MsTray.NotifyIcon icon)
+        {
+            try
+            {
+                var a = e.PointToScreen(new Point(0, 0));
+                var z = e.PointToScreen(new Point(e.ActualWidth, e.ActualHeight));
+                TrayHost.SetPlacement(icon, (int)a.X, (int)a.Y, (int)z.X, (int)z.Y);
+            }
+            catch { /* fora da tela */ }
+        }
+
+        /// <summary>O clique veio de um botão de ícone?</summary>
+        public static bool IsInside(object? source)
+        {
+            var d = source as DependencyObject;
+            while (d != null)
+            {
+                if (d is FrameworkElement { Tag: Tag }) return true;
+                d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+            }
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// O "^" da ilha: os ícones da bandeja que não estão à mostra e, em "Escolher ícones", a lista de todos com uma
+    /// chave para deixar à mostra na ilha.
+    /// </summary>
+    internal sealed class TrayOverflowWindow : FlyoutWindow
+    {
+        readonly TrayHost _tray;
+        readonly StackPanel _stack = new();
+        bool _choosing;
+
+        public const double PanelWidth = 300;
+
+        public TrayOverflowWindow(TrayHost tray, bool choosing) : base(PanelWidth)
+        {
+            Title = "DockWin - Bandeja";
+            _tray = tray;
+            _choosing = choosing;
+            Panel.Child = _stack;
+            _tray.Changed += OnTrayChanged;
+            Closed += (_, _) => _tray.Changed -= OnTrayChanged;
+            Fill();
+        }
+
+        // ---- menu de um app aberto por um ícone daqui: a janela fica aberta enquanto ele estiver aberto
+
+        System.Windows.Threading.DispatcherTimer? _menuWatch;
+
+        protected override bool KeepOpenOnDeactivate()
+        {
+            if (!TrayHost.MenuOpen) return false;
+            if (_menuWatch == null)
+            {
+                _menuWatch = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+                _menuWatch.Tick += (_, _) => MenuWatchTick();
+                Closed += (_, _) => _menuWatch?.Stop();
+            }
+            _menuWatch.Start();
+            return true;
+        }
+
+        /// <summary>
+        /// O menu fechou: se o app abriu uma janela de verdade (escolheu um item que abre algo), fecha também;
+        /// se não (Esc, clique fora, item que não abre nada), volta a ficar com o foco e fecha ao perdê-lo, como antes.
+        /// </summary>
+        void MenuWatchTick()
+        {
+            if (TrayHost.MenuOpen || IsActive) return;
+            _menuWatch?.Stop();
+            IntPtr fg = Native.GetForegroundWindow();
+            if (fg != IntPtr.Zero && Native.IsWindowVisible(fg) && Native.GetWindowRect(fg, out var r) && r.Width > 200 && r.Height > 150)
+            {
+                Native.GetWindowThreadProcessId(fg, out uint pid);
+                if (pid != (uint)Environment.ProcessId)
+                {
+                    SafeClose();
+                    return;
+                }
+            }
+            Activate();
+            var h = new WindowInteropHelper(this).Handle;
+            if (h != IntPtr.Zero) Native.Activate(h);
+            // o Windows não devolveu o foco: sem ele, ela não fecharia ao clicar fora; fecha
+            var check = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+            check.Tick += (_, _) =>
+            {
+                check.Stop();
+                if (!IsActive && !TrayHost.MenuOpen) SafeClose();
+            };
+            check.Start();
+        }
+
+        // escolhendo: não refaz a lista a cada chave (perderia a rolagem); a lista nova vem no "Concluído"
+        void OnTrayChanged()
+        {
+            if (!_choosing) Fill();
+        }
+
+        void Fill()
+        {
+            _stack.Children.Clear();
+            var head = Ui.Text(_choosing ? "Ícones à mostra na ilha" : "Outros ícones", 13, Ui.White, FontWeights.SemiBold);
+            head.Margin = new Thickness(4, 0, 0, 2);
+            _stack.Children.Add(head);
+            if (_choosing) FillChooser();
+            else FillIcons();
+
+            var foot = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, -4, -4) };
+            foot.Children.Add(Link(_choosing ? "Concluído" : "Escolher ícones…", () =>
+            {
+                _choosing = !_choosing;
+                Fill();
+            }));
+            _stack.Children.Add(foot);
+        }
+
+        void FillIcons()
+        {
+            var icons = _tray.Unpinned;
+            if (icons.Count == 0)
+            {
+                var none = Ui.Text("Todos os ícones estão à mostra na ilha.", 12, Ui.Gray);
+                none.Margin = new Thickness(4, 6, 0, 2);
+                _stack.Children.Add(none);
+                return;
+            }
+            var wrap = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+            foreach (var i in icons)
+            {
+                var b = TrayView.Button(i, 20, 40);
+                b.Width = 44;
+                b.Padding = new Thickness(0);
+                b.Margin = new Thickness(1);
+                ((FrameworkElement)b.Child).HorizontalAlignment = HorizontalAlignment.Center;
+                wrap.Children.Add(b);
+            }
+            _stack.Children.Add(Card(wrap, top: 6));
+        }
+
+        void FillChooser()
+        {
+            var note = Ui.Text("Arraste para mudar a ordem. Os desligados ficam no “^”.", 11.5, Ui.Gray);
+            note.TextTrimming = TextTrimming.None;
+            note.TextWrapping = TextWrapping.Wrap;
+            note.Margin = new Thickness(4, 0, 0, 4);
+            _stack.Children.Add(note);
+            var list = new StackPanel();
+            var icons = _tray.All;
+            if (icons.Count == 0)
+            {
+                list.Children.Add(Ui.Text("Nenhum ícone na bandeja.", 12, Ui.Gray));
+            }
+            foreach (var i in icons) list.Children.Add(ChooserRow(i, list));
+            var scroll = new ScrollViewer
+            {
+                Content = list,
+                MaxHeight = 380,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            };
+            _stack.Children.Add(Card(scroll, top: 4));
+        }
+
+        Border? _dragRow;
+
+        /// <summary>Linha da lista: alça, ícone, nome e a chave. Pegar a linha (fora da chave) e arrastar muda a ordem.</summary>
+        Border ChooserRow(MsTray.NotifyIcon icon, StackPanel list)
+        {
+            var grip = Ui.Glyph("", 12, Ui.Gray);
+            grip.Margin = new Thickness(0, 0, 8, 0);
+            var img = new Image { Width = 18, Height = 18, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            img.SetBinding(Image.SourceProperty, new Binding(nameof(MsTray.NotifyIcon.Icon)) { Source = icon });
+            var name = Ui.Text(TrayHost.DisplayName(icon), 12.5);
+            var sw = new CheckBox { IsChecked = _tray.IsPinned(icon), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+            if (TryFindResource("Switch") is Style st) sw.Style = st;
+            sw.Click += (_, _) => _tray.SetPinned(icon, sw.IsChecked == true);
+            var row = new DockPanel { LastChildFill = true };
+            DockPanel.SetDock(grip, Dock.Left);
+            DockPanel.SetDock(img, Dock.Left);
+            DockPanel.SetDock(sw, Dock.Right);
+            row.Children.Add(grip);
+            row.Children.Add(img);
+            row.Children.Add(sw);
+            row.Children.Add(name);
+            var box = new Border
+            {
+                Child = row,
+                Tag = icon,
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(4, 3, 2, 3),
+                Background = Ui.Clear,
+                Cursor = Cursors.SizeNS,
+                ToolTip = string.IsNullOrEmpty(icon.Path) ? null : icon.Path,
+            };
+            sw.Cursor = Cursors.Hand;
+            box.MouseEnter += (_, _) => { if (_dragRow == null) box.Background = Ui.Hover; };
+            box.MouseLeave += (_, _) => { if (_dragRow != box) box.Background = Ui.Clear; };
+            box.PreviewMouseLeftButtonDown += (_, e) =>
+            {
+                if (IsInside(e.OriginalSource, sw)) return; // a chave liga/desliga, não arrasta
+                _dragRow = box;
+                box.Background = Ui.Pressed;
+                box.CaptureMouse();
+                e.Handled = true;
+            };
+            box.MouseMove += (_, e) =>
+            {
+                if (_dragRow != box) return;
+                // perto da borda da lista: rola
+                if (list.Parent is ScrollViewer sv)
+                {
+                    double sy = e.GetPosition(sv).Y;
+                    if (sy < 18) sv.ScrollToVerticalOffset(sv.VerticalOffset - 6);
+                    else if (sy > sv.ActualHeight - 18) sv.ScrollToVerticalOffset(sv.VerticalOffset + 6);
+                }
+                // a linha vai para onde o mouse está: conta quantas outras linhas têm o meio acima dele
+                double y = e.GetPosition(list).Y;
+                int target = 0;
+                foreach (FrameworkElement other in list.Children)
+                {
+                    if (other == box) continue;
+                    double mid = other.TranslatePoint(new Point(0, other.ActualHeight / 2), list).Y;
+                    if (mid < y) target++;
+                }
+                int cur = list.Children.IndexOf(box);
+                if (target != cur)
+                {
+                    list.Children.RemoveAt(cur);
+                    list.Children.Insert(target, box);
+                }
+            };
+            void EndDrag()
+            {
+                if (_dragRow != box) return;
+                _dragRow = null;
+                box.Background = box.IsMouseOver ? Ui.Hover : Ui.Clear;
+                _tray.SetOrder(list.Children.OfType<Border>().Select(b => b.Tag).OfType<MsTray.NotifyIcon>());
+            }
+            box.MouseLeftButtonUp += (_, _) =>
+            {
+                if (box.IsMouseCaptured) box.ReleaseMouseCapture();
+                EndDrag();
+            };
+            box.LostMouseCapture += (_, _) => EndDrag();
+            return box;
+        }
+
+        static bool IsInside(object? source, DependencyObject ancestor)
+        {
+            var d = source as DependencyObject;
+            while (d != null)
+            {
+                if (d == ancestor) return true;
+                d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+            }
+            return false;
+        }
+    }
+}

@@ -1,0 +1,72 @@
+<!--
+  Instalador do DockWin (WiX Toolset 5).
+  - Instala só para o usuário atual (sem pedir administrador) em %LocalAppData%\Programs\DockWin.
+  - Atalho no menu Iniciar, inicia com o Windows, abre o app ao terminar.
+  - Fecha o DockWin aberto antes de atualizar/desinstalar com WM_CLOSE (CloseMessage): assim ele
+    devolve a barra de tarefas do Windows e tira a faixa reservada antes de sair.
+  - UpgradeCode NUNCA deve mudar: é o que faz uma versão nova substituir a antiga.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <Package Name="DockWin"
+           Manufacturer="Jean Fernandes"
+           Version="$(var.Version)"
+           UpgradeCode="6D7761B0-99A0-40EF-A261-4047C4B52554"
+           Scope="perUser"
+           Language="1046"
+           Codepage="1252"
+           Compressed="yes">
+
+    <MajorUpgrade DowngradeErrorMessage="Uma versão mais nova do DockWin já está instalada." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="DockWinIcon" SourceFile="..\src\app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="DockWinIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/jeansf/DockWin" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/jeansf/DockWin" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="DockWin" />
+      </Directory>
+    </StandardDirectory>
+
+    <!-- No perfil do usuário o Windows Installer exige chave de registro (HKCU) como KeyPath. -->
+    <Component Id="MainExe" Directory="INSTALLFOLDER" Guid="80A5CFB0-4ACF-4432-8F0C-9F4699E1A478">
+      <File Id="DockWinExe" Source="$(var.AppDir)\DockWin.exe" KeyPath="no" />
+      <RegistryValue Root="HKCU" Key="Software\DockWin" Name="InstallPath" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+      <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+      <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
+    </Component>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="*">
+        <Shortcut Id="DockWinShortcut" Name="DockWin"
+                  Description="Dock elegante estilo macOS para o Windows"
+                  Target="[INSTALLFOLDER]DockWin.exe" WorkingDirectory="INSTALLFOLDER" Icon="DockWinIcon" />
+        <RegistryValue Root="HKCU" Key="Software\DockWin" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <!-- Iniciar com o Windows (o mesmo valor que o app liga/desliga). Some ao desinstalar. -->
+    <Component Id="RunAtStartup" Directory="INSTALLFOLDER" Guid="*">
+      <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="DockWin"
+                     Type="string" Value="&quot;[INSTALLFOLDER]DockWin.exe&quot;" KeyPath="yes" />
+    </Component>
+
+    <!-- Fecha o DockWin em execução (WM_CLOSE = saída normal, devolve a barra do Windows). -->
+    <util:CloseApplication Id="CloseDockWin" Target="DockWin.exe" CloseMessage="yes" EndSessionMessage="no"
+                           RebootPrompt="no" TerminateProcess="0" Timeout="5" />
+
+    <!-- Abre o DockWin no fim da instalação/atualização. -->
+    <CustomAction Id="LaunchDockWin" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]DockWin.exe&quot;"
+                  Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="LaunchDockWin" After="InstallFinalize" Condition="NOT REMOVE" />
+    </InstallExecuteSequence>
+
+  </Package>
+</Wix>
