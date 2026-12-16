@@ -46,7 +46,8 @@ Com a barra de tarefas do Windows escondida, os ícones que ficavam do lado do r
 ![Ícones da bandeja](docs/bandeja.png)
 
 - Na primeira vez, ficam à mostra os mesmos que estavam à mostra na barra do Windows. Os outros ficam no **^**.
-- **Escolher ícones…** (no ^, ou botão direito na ilha) lista todos, com uma chave para deixar cada um à mostra. Arraste as linhas para mudar a ordem (vale para a ilha e para o ^).
+- **Arraste os ícones** para organizar, como na barra do Windows: na ilha, muda a ordem; da ilha para a janelinha do **^** (ou em cima do ^), o ícone fica escondido; da janelinha para a ilha, fica à mostra. Parar em cima do ^ arrastando abre a janelinha.
+- **Escolher ícones…** (a engrenagem no fim da janelinha do ^, ou botão direito na ilha) lista todos em ordem alfabética, com uma chave para deixar cada um à mostra.
 - Enquanto o menu ou o painel que um app abriu pelo ícone estiver aberto, o Dock não se esconde.
 - Ao sair do DockWin, os ícones voltam para a bandeja do Windows.
 

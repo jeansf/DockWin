@@ -132,6 +132,8 @@ namespace DockWin
         readonly TextBlock _chevronGlyph;
         TrayHost? _trayHost;
         TrayOverflowWindow? _overflow;
+        /// <summary>A fila de ícones da ilha, para arrastar (<see cref="TrayDrag"/>).</summary>
+        readonly TrayDrag.Target _dropTarget;
         double _segH = 40;
         readonly TextBlock _netGlyph, _volGlyph, _timeText, _dateText;
         /// <summary>Partes à mostra nesta tela (o Dock decide pelas opções: ver <see cref="SetParts"/>).</summary>
@@ -155,7 +157,8 @@ namespace DockWin
         public event Action? WidthChanged;
         /// <summary>Mouse em cima, menu ou janela aberta: o Dock não se esconde.</summary>
         public bool Busy => _hover || _menuOpen || _center != null || _calendar != null || _overflow != null
-            || _trayHost != null && TrayHost.MenuOpen; // menu/painel que um app abriu pelo ícone da bandeja
+            || _trayHost != null && TrayHost.MenuOpen // menu/painel que um app abriu pelo ícone da bandeja
+            || TrayDrag.Active;
         /// <summary>Largura da ilha (DIP), para o Dock deixar espaço.</summary>
         public double ShelfWidth => _shelf.ActualWidth;
         /// <summary>Borda esquerda da ilha na tela (px).</summary>
@@ -217,6 +220,15 @@ namespace DockWin
 
             _row.Children.Add(_chevronSeg);
             _row.Children.Add(_trayPanel);
+            _dropTarget = new TrayDrag.Target
+            {
+                Panel = _trayPanel,
+                Pinned = true,
+                Rebuild = RebuildTray,
+                Chevron = _chevronSeg,
+                OpenOverflow = () => { if (_overflow == null) ToggleOverflow(choosing: false, activate: false); },
+                EmptyWidth = 40,
+            };
             _row.Children.Add(_quickSeg);
             _row.Children.Add(_clockSeg);
 
@@ -255,12 +267,15 @@ namespace DockWin
             if (Volume != null) Volume.Changed += UpdateVolume;
             Windows.Networking.Connectivity.NetworkInformation.NetworkStatusChanged += OnNetworkChanged;
             _app.TrayIconsChanged += AttachTray;
+            TrayDrag.Ended += OnDragEnded;
             _tick.Tick += (_, _) => Tick();
             _tick.Start();
             Closed += (_, _) =>
             {
                 _tick.Stop();
                 _app.TrayIconsChanged -= AttachTray;
+                TrayDrag.Ended -= OnDragEnded;
+                TrayDrag.Unregister(_dropTarget);
                 if (_trayHost != null) _trayHost.Changed -= RebuildTray;
                 _overflow?.Close();
                 Windows.Networking.Connectivity.NetworkInformation.NetworkStatusChanged -= OnNetworkChanged;
@@ -291,17 +306,20 @@ namespace DockWin
 
         void RebuildTray()
         {
+            if (TrayDrag.Active) return; // arrastando: refaz no fim do arrasto
             _trayPanel.Children.Clear();
             if (_trayHost == null || !_showTray)
             {
                 _chevronSeg.Visibility = Visibility.Collapsed;
+                TrayDrag.Unregister(_dropTarget);
                 return;
             }
             _chevronSeg.Visibility = Visibility.Visible;
+            TrayDrag.Register(_dropTarget);
             double size = Math.Clamp(_shelfH * 0.27, 16, 20);
             foreach (var icon in _trayHost.Pinned)
             {
-                var b = TrayView.Button(icon, size, _segH);
+                var b = TrayView.Button(icon, size, _segH, _trayHost);
                 b.Margin = new Thickness(0.5, 0, 0.5, 0);
                 _trayPanel.Children.Add(b);
             }
@@ -310,7 +328,20 @@ namespace DockWin
             Reposition();
         }
 
-        void ToggleOverflow(bool choosing)
+        /// <summary>A janelinha aberta sem foco durante um arrasto passa a ter o foco (e a fechar ao perdê-lo).</summary>
+        void OnDragEnded()
+        {
+            if (_overflow == null || _overflow.IsActive) return;
+            var w = _overflow;
+            w.ActivateNow();
+            // o Windows não deu o foco: sem ele, ela não fecharia ao clicar fora; fecha
+            Delay(350, () =>
+            {
+                if (_overflow == w && !w.IsActive && !TrayHost.MenuOpen) w.Close();
+            });
+        }
+
+        void ToggleOverflow(bool choosing, bool activate = true)
         {
             if (_overflow != null)
             {
@@ -320,13 +351,13 @@ namespace DockWin
             if (_trayHost == null) return;
             _center?.Close();
             _calendar?.Close();
-            _overflow = new TrayOverflowWindow(_trayHost, choosing);
+            _overflow = new TrayOverflowWindow(_trayHost, choosing, _shelf.CornerRadius.TopLeft);
             _overflow.Closed += (_, _) =>
             {
                 _overflow = null;
                 _chevronSeg.Background = Ui.Clear;
             };
-            OpenFlyout(_overflow, _chevronSeg, TrayOverflowWindow.PanelWidth);
+            OpenFlyout(_overflow, _chevronSeg, _overflow.CurrentWidth, activate);
         }
 
         Border Segment(UIElement content, Action onClick)
@@ -577,7 +608,7 @@ namespace DockWin
         }
 
         /// <param name="centerWidth">Largura do painel (DIP) para abrir centrado em cima de <paramref name="seg"/>; 0 = encostado na direita da ilha.</param>
-        void OpenFlyout(FlyoutWindow w, Border seg, double centerWidth = 0)
+        void OpenFlyout(FlyoutWindow w, Border seg, double centerWidth = 0, bool activate = true)
         {
             if (_hwnd == IntPtr.Zero) return;
             Native.GetWindowRect(_hwnd, out var r);
@@ -593,7 +624,7 @@ namespace DockWin
                 catch { /* fica encostado na direita */ }
             }
             int panelBottom = _bottomPx - (int)Math.Round((_shelfH + _bottomGap + 10) * _scale);
-            w.ShowAt(panelRight, panelBottom, _scale);
+            w.ShowAt(panelRight, panelBottom, _scale, activate);
             seg.Background = Ui.Pressed;
         }
 

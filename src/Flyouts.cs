@@ -95,19 +95,30 @@ namespace DockWin
         }
 
         /// <summary>Abre com a borda direita do painel em <paramref name="rightPx"/> e a de baixo em <paramref name="bottomPx"/>.</summary>
-        public void ShowAt(int rightPx, int bottomPx, double scale)
+        /// <param name="activate">false = abre sem pegar o foco (arrastando um ícone; <see cref="ActivateNow"/> depois).</param>
+        public void ShowAt(int rightPx, int bottomPx, double scale, bool activate = true)
         {
             _rightPx = rightPx;
             _bottomPx = bottomPx;
             _scale = scale;
+            if (!activate) ShowActivated = false;
             Show();
             Place();
-            Activate();
-            if (_hwnd != IntPtr.Zero) Native.Activate(_hwnd);
+            if (activate) ActivateNow();
 
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             Panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(130)));
             _enter.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
+        }
+
+        /// <summary>Muda a largura do painel (o canto de baixo à direita fica parado).</summary>
+        protected void SetPanelWidth(double width) => Width = width + 2 * Shadow;
+
+        /// <summary>Pega o foco (e passa a fechar quando perdê-lo).</summary>
+        public void ActivateNow()
+        {
+            Activate();
+            if (_hwnd != IntPtr.Zero) Native.Activate(_hwnd);
         }
 
         void Place()
@@ -740,7 +751,11 @@ namespace DockWin
         /// <summary>Marca dos botões de ícone (a ilha não abre o menu dela com o botão direito em cima deles).</summary>
         public const string Tag = "bandeja";
 
-        public static Border Button(MsTray.NotifyIcon icon, double size, double height)
+        /// <param name="host">
+        /// Com a bandeja: o ícone pode ser arrastado (<see cref="TrayDrag"/>). Aí o clique esquerdo só vai para o app
+        /// ao soltar, se o mouse não andou (andou: é arrasto, o app não recebe).
+        /// </param>
+        public static Border Button(MsTray.NotifyIcon icon, double size, double height, TrayHost? host = null)
         {
             var img = new Image { Width = size, Height = size, Stretch = Stretch.Uniform, SnapsToDevicePixels = true };
             RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
@@ -775,19 +790,60 @@ namespace DockWin
                 b.Background = Ui.Clear;
                 TrayHost.MouseLeave(icon);
             };
-            b.MouseMove += (_, _) => TrayHost.MouseMove(icon);
+            Point? down = null; // botão esquerdo apertado aqui (ainda não foi para o app)
+            b.MouseMove += (_, e) =>
+            {
+                if (down is not Point start)
+                {
+                    TrayHost.MouseMove(icon);
+                    return;
+                }
+                if (TrayDrag.IsDragging(b))
+                {
+                    TrayDrag.Move();
+                    return;
+                }
+                var p = e.GetPosition(b);
+                if (Math.Abs(p.X - start.X) > 5 || Math.Abs(p.Y - start.Y) > 5) TrayDrag.Start(b, icon, host!);
+            };
             b.MouseDown += (_, e) =>
             {
                 e.Handled = true;
                 b.Background = Ui.Pressed;
                 Place(b, icon);
+                if (host != null && e.ChangedButton == MouseButton.Left)
+                {
+                    down = e.GetPosition(b);
+                    b.CaptureMouse();
+                    return;
+                }
                 TrayHost.MouseDown(icon, e.ChangedButton);
             };
             b.MouseUp += (_, e) =>
             {
                 e.Handled = true;
+                if (down != null && e.ChangedButton == MouseButton.Left)
+                {
+                    down = null;
+                    if (TrayDrag.IsDragging(b))
+                    {
+                        TrayDrag.Drop(); // refaz as filas (este botão sai)
+                        if (b.IsMouseCaptured) b.ReleaseMouseCapture();
+                        return;
+                    }
+                    if (b.IsMouseCaptured) b.ReleaseMouseCapture(); // antes do app abrir o menu dele
+                    b.Background = b.IsMouseOver ? Ui.Hover : Ui.Clear;
+                    TrayHost.MouseDown(icon, MouseButton.Left);
+                    TrayHost.MouseUp(icon, MouseButton.Left);
+                    return;
+                }
                 b.Background = b.IsMouseOver ? Ui.Hover : Ui.Clear;
                 TrayHost.MouseUp(icon, e.ChangedButton);
+            };
+            b.LostMouseCapture += (_, _) =>
+            {
+                if (TrayDrag.IsDragging(b)) TrayDrag.Cancel();
+                down = null;
             };
             return b;
         }
@@ -826,17 +882,32 @@ namespace DockWin
         readonly TrayHost _tray;
         readonly StackPanel _stack = new();
         bool _choosing;
+        TrayDrag.Target? _dropTarget;
+        readonly double _radius;
 
+        /// <summary>Largura do "Escolher ícones".</summary>
         public const double PanelWidth = 300;
+        /// <summary>Lado de cada ícone na grade dos ocultos.</summary>
+        const double Cell = 34;
+        const double CompactPad = 5;
 
-        public TrayOverflowWindow(TrayHost tray, bool choosing) : base(PanelWidth)
+        /// <summary>Largura atual do painel (a grade dos ocultos acompanha quantos ícones há).</summary>
+        public double CurrentWidth { get; private set; } = PanelWidth;
+
+        /// <param name="radius">Arredondado da ilha: a grade dos ocultos usa o mesmo, como um pedaço dela.</param>
+        public TrayOverflowWindow(TrayHost tray, bool choosing, double radius) : base(PanelWidth)
         {
             Title = "DockWin - Bandeja";
             _tray = tray;
             _choosing = choosing;
+            _radius = Math.Max(10, radius);
             Panel.Child = _stack;
             _tray.Changed += OnTrayChanged;
-            Closed += (_, _) => _tray.Changed -= OnTrayChanged;
+            Closed += (_, _) =>
+            {
+                _tray.Changed -= OnTrayChanged;
+                if (_dropTarget != null) TrayDrag.Unregister(_dropTarget);
+            };
             Fill();
         }
 
@@ -891,64 +962,107 @@ namespace DockWin
         // escolhendo: não refaz a lista a cada chave (perderia a rolagem); a lista nova vem no "Concluído"
         void OnTrayChanged()
         {
-            if (!_choosing) Fill();
+            if (!_choosing && !TrayDrag.Active) Fill(); // arrastando: refaz no fim do arrasto
         }
 
         void Fill()
         {
             _stack.Children.Clear();
-            var head = Ui.Text(_choosing ? "Ícones à mostra na ilha" : "Outros ícones", 13, Ui.White, FontWeights.SemiBold);
+            if (_dropTarget != null) TrayDrag.Unregister(_dropTarget);
+            _dropTarget = null;
+            if (!_choosing)
+            {
+                FillIcons();
+                return;
+            }
+            // "Escolher ícones": painel normal (título, lista, Concluído)
+            Panel.Background = Ui.Panel;
+            Panel.CornerRadius = new CornerRadius(16);
+            Panel.Padding = new Thickness(12);
+            CurrentWidth = PanelWidth;
+            SetPanelWidth(PanelWidth);
+            var head = Ui.Text("Ícones à mostra na ilha", 13, Ui.White, FontWeights.SemiBold);
             head.Margin = new Thickness(4, 0, 0, 2);
             _stack.Children.Add(head);
-            if (_choosing) FillChooser();
-            else FillIcons();
-
+            FillChooser();
             var foot = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, -4, -4) };
-            foot.Children.Add(Link(_choosing ? "Concluído" : "Escolher ícones…", () =>
+            foot.Children.Add(Link("Concluído", () =>
             {
-                _choosing = !_choosing;
+                _choosing = false;
                 Fill();
             }));
             _stack.Children.Add(foot);
         }
 
+        /// <summary>
+        /// Os ocultos: uma grade enxuta, no mesmo vidro e arredondado da ilha (parece um pedaço dela), com a
+        /// engrenagem do "Escolher ícones" no fim.
+        /// </summary>
         void FillIcons()
         {
+            Panel.Background = Ui.Glass;
+            Panel.CornerRadius = new CornerRadius(_radius);
+            Panel.Padding = new Thickness(CompactPad);
             var icons = _tray.Unpinned;
+            int cols = Math.Clamp(icons.Count + 1, 4, 6);
+            CurrentWidth = cols * Cell + 2 * CompactPad + 2;
+            SetPanelWidth(CurrentWidth);
+
             if (icons.Count == 0)
             {
-                var none = Ui.Text("Todos os ícones estão à mostra na ilha.", 12, Ui.Gray);
-                none.Margin = new Thickness(4, 6, 0, 2);
+                // vazia: ainda é onde se solta um ícone da ilha para escondê-lo
+                var none = Ui.Text("Arraste ícones da ilha para cá.", 11.5, Ui.Gray);
+                none.TextTrimming = TextTrimming.None;
+                none.TextWrapping = TextWrapping.Wrap;
+                none.TextAlignment = TextAlignment.Center;
+                none.Margin = new Thickness(4, 4, 4, 2);
                 _stack.Children.Add(none);
-                return;
             }
-            var wrap = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+            var wrap = new WrapPanel { Width = cols * Cell, MinHeight = Cell };
+            _dropTarget = new TrayDrag.Target { Panel = wrap, Pinned = false, Rebuild = () => { if (!_choosing) Fill(); } };
+            TrayDrag.Register(_dropTarget);
             foreach (var i in icons)
             {
-                var b = TrayView.Button(i, 20, 40);
-                b.Width = 44;
+                var b = TrayView.Button(i, 18, Cell - 2, _tray);
+                b.Width = Cell - 2;
                 b.Padding = new Thickness(0);
                 b.Margin = new Thickness(1);
                 ((FrameworkElement)b.Child).HorizontalAlignment = HorizontalAlignment.Center;
                 wrap.Children.Add(b);
             }
-            _stack.Children.Add(Card(wrap, top: 6));
-        }
 
+            var gear = Ui.Glyph("\uE713", 14, Ui.Gray);
+            gear.HorizontalAlignment = HorizontalAlignment.Center;
+            gear.VerticalAlignment = VerticalAlignment.Center;
+            var choose = Ui.Button(gear, () =>
+            {
+                _choosing = true;
+                Fill();
+            }, radius: Math.Min(10, (Cell - 2) / 3), padding: new Thickness(0));
+            choose.Width = choose.Height = Cell - 2;
+            choose.Margin = new Thickness(1);
+            choose.Tag = TrayDrag.FixedTag;
+            choose.ToolTip = "Escolher ícones…";
+            choose.MouseEnter += (_, _) => gear.Foreground = Ui.White;
+            choose.MouseLeave += (_, _) => gear.Foreground = Ui.Gray;
+            wrap.Children.Add(choose);
+            _stack.Children.Add(wrap);
+        }
         void FillChooser()
         {
-            var note = Ui.Text("Arraste para mudar a ordem. Os desligados ficam no “^”.", 11.5, Ui.Gray);
+            var note = Ui.Text("Os desligados ficam no “^”. Para mudar a ordem, arraste os ícones na ilha.", 11.5, Ui.Gray);
             note.TextTrimming = TextTrimming.None;
             note.TextWrapping = TextWrapping.Wrap;
             note.Margin = new Thickness(4, 0, 0, 4);
             _stack.Children.Add(note);
             var list = new StackPanel();
-            var icons = _tray.All;
+            // em ordem alfabética (a ordem de verdade é a da ilha e do "^", mudada arrastando os ícones)
+            var icons = _tray.All.OrderBy(TrayHost.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToList();
             if (icons.Count == 0)
             {
                 list.Children.Add(Ui.Text("Nenhum ícone na bandeja.", 12, Ui.Gray));
             }
-            foreach (var i in icons) list.Children.Add(ChooserRow(i, list));
+            foreach (var i in icons) list.Children.Add(ChooserRow(i));
             var scroll = new ScrollViewer
             {
                 Content = list,
@@ -959,100 +1073,33 @@ namespace DockWin
             _stack.Children.Add(Card(scroll, top: 4));
         }
 
-        Border? _dragRow;
-
-        /// <summary>Linha da lista: alça, ícone, nome e a chave. Pegar a linha (fora da chave) e arrastar muda a ordem.</summary>
-        Border ChooserRow(MsTray.NotifyIcon icon, StackPanel list)
+        /// <summary>Linha da lista: ícone, nome e a chave para deixar à mostra na ilha.</summary>
+        Border ChooserRow(MsTray.NotifyIcon icon)
         {
-            var grip = Ui.Glyph("", 12, Ui.Gray);
-            grip.Margin = new Thickness(0, 0, 8, 0);
             var img = new Image { Width = 18, Height = 18, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
             RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
             img.SetBinding(Image.SourceProperty, new Binding(nameof(MsTray.NotifyIcon.Icon)) { Source = icon });
             var name = Ui.Text(TrayHost.DisplayName(icon), 12.5);
-            var sw = new CheckBox { IsChecked = _tray.IsPinned(icon), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+            var sw = new CheckBox { IsChecked = _tray.IsPinned(icon), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Cursor = Cursors.Hand };
             if (TryFindResource("Switch") is Style st) sw.Style = st;
             sw.Click += (_, _) => _tray.SetPinned(icon, sw.IsChecked == true);
             var row = new DockPanel { LastChildFill = true };
-            DockPanel.SetDock(grip, Dock.Left);
             DockPanel.SetDock(img, Dock.Left);
             DockPanel.SetDock(sw, Dock.Right);
-            row.Children.Add(grip);
             row.Children.Add(img);
             row.Children.Add(sw);
             row.Children.Add(name);
             var box = new Border
             {
                 Child = row,
-                Tag = icon,
                 CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(4, 3, 2, 3),
+                Padding = new Thickness(6, 3, 2, 3),
                 Background = Ui.Clear,
-                Cursor = Cursors.SizeNS,
                 ToolTip = string.IsNullOrEmpty(icon.Path) ? null : icon.Path,
             };
-            sw.Cursor = Cursors.Hand;
-            box.MouseEnter += (_, _) => { if (_dragRow == null) box.Background = Ui.Hover; };
-            box.MouseLeave += (_, _) => { if (_dragRow != box) box.Background = Ui.Clear; };
-            box.PreviewMouseLeftButtonDown += (_, e) =>
-            {
-                if (IsInside(e.OriginalSource, sw)) return; // a chave liga/desliga, não arrasta
-                _dragRow = box;
-                box.Background = Ui.Pressed;
-                box.CaptureMouse();
-                e.Handled = true;
-            };
-            box.MouseMove += (_, e) =>
-            {
-                if (_dragRow != box) return;
-                // perto da borda da lista: rola
-                if (list.Parent is ScrollViewer sv)
-                {
-                    double sy = e.GetPosition(sv).Y;
-                    if (sy < 18) sv.ScrollToVerticalOffset(sv.VerticalOffset - 6);
-                    else if (sy > sv.ActualHeight - 18) sv.ScrollToVerticalOffset(sv.VerticalOffset + 6);
-                }
-                // a linha vai para onde o mouse está: conta quantas outras linhas têm o meio acima dele
-                double y = e.GetPosition(list).Y;
-                int target = 0;
-                foreach (FrameworkElement other in list.Children)
-                {
-                    if (other == box) continue;
-                    double mid = other.TranslatePoint(new Point(0, other.ActualHeight / 2), list).Y;
-                    if (mid < y) target++;
-                }
-                int cur = list.Children.IndexOf(box);
-                if (target != cur)
-                {
-                    list.Children.RemoveAt(cur);
-                    list.Children.Insert(target, box);
-                }
-            };
-            void EndDrag()
-            {
-                if (_dragRow != box) return;
-                _dragRow = null;
-                box.Background = box.IsMouseOver ? Ui.Hover : Ui.Clear;
-                _tray.SetOrder(list.Children.OfType<Border>().Select(b => b.Tag).OfType<MsTray.NotifyIcon>());
-            }
-            box.MouseLeftButtonUp += (_, _) =>
-            {
-                if (box.IsMouseCaptured) box.ReleaseMouseCapture();
-                EndDrag();
-            };
-            box.LostMouseCapture += (_, _) => EndDrag();
+            box.MouseEnter += (_, _) => box.Background = Ui.Hover;
+            box.MouseLeave += (_, _) => box.Background = Ui.Clear;
             return box;
-        }
-
-        static bool IsInside(object? source, DependencyObject ancestor)
-        {
-            var d = source as DependencyObject;
-            while (d != null)
-            {
-                if (d == ancestor) return true;
-                d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
-            }
-            return false;
         }
     }
 }

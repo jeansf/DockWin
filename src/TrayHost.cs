@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
@@ -90,7 +90,7 @@ namespace DockWin
             return icons.OrderBy(Rank).ThenBy(DisplayName, StringComparer.CurrentCultureIgnoreCase).ToList();
         }
 
-        /// <summary>O usuário arrastou na lista: esta passa a ser a ordem (os ícones fechados agora guardam o lugar no fim).</summary>
+        /// <summary>Esta passa a ser a ordem (os ícones fechados agora guardam o lugar no fim).</summary>
         public void SetOrder(IEnumerable<MsTray.NotifyIcon> icons)
         {
             var keys = icons.Select(Key).Distinct().ToList();
@@ -99,6 +99,27 @@ namespace DockWin
             _settings.TrayOrder = keys;
             _settings.Save();
             Kick();
+        }
+
+        /// <summary>
+        /// O usuário arrastou um ícone: fica à mostra na ilha (<paramref name="pinned"/>) ou no "^", na posição
+        /// <paramref name="index"/> daquela fila (int.MaxValue = no fim).
+        /// </summary>
+        public void Place(MsTray.NotifyIcon icon, bool pinned, int index)
+        {
+            var shown = Pinned;
+            var hidden = Unpinned;
+            shown.Remove(icon);
+            hidden.Remove(icon);
+            var group = pinned ? shown : hidden;
+            group.Insert(Math.Clamp(index, 0, group.Count), icon);
+            // primeira escolha: congela o que estava à mostra (seguindo o Windows) e passa a valer a lista
+            var list = _settings.TrayPinned ?? Icons.Where(PromotedByWindows).Select(Key).ToList();
+            string key = Key(icon);
+            list.Remove(key);
+            if (pinned) list.Add(key);
+            _settings.TrayPinned = list;
+            SetOrder(shown.Concat(hidden)); // grava e avisa
         }
 
         static bool IsDuplicateOfIsland(MsTray.NotifyIcon i)

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -89,6 +89,12 @@ namespace DockWin
             SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(ex));
         }
 
+        /// <summary>A janela deixa o mouse passar para o que está embaixo (fantasma do arrasto).</summary>
+        public static void MakeClickThrough(IntPtr hwnd)
+        {
+            long ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
+            SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(ex | 0x20 /* WS_EX_TRANSPARENT */));
+        }
         public static long GetExStyle(IntPtr hwnd) => GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
         public static long GetStyle(IntPtr hwnd) => GetWindowLongPtr(hwnd, -16 /* GWL_STYLE */).ToInt64();
         public static bool IsToolWindow(long ex) => (ex & WS_EX_TOOLWINDOW) != 0 && (ex & WS_EX_APPWINDOW) == 0;
