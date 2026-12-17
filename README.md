@@ -72,8 +72,8 @@ Clique no ícone da bandeja ou botão direito num espaço vazio do Dock › **Pr
 | Só com janela maximizada | Com "Ocultar automaticamente": o Dock só some quando há uma janela maximizada na tela dele, ou encaixada pelo Windows até o pé da tela (metade da tela, quarto de baixo, layouts de encaixe). Com janelas na tela e nenhuma assim, fica à mostra; tela sem janelas (ou só com minimizadas), some como sempre. Ligado por padrão. |
 | Um Dock em cada tela | Um Dock no pé de cada monitor. Desligado: um Dock só, na tela principal, com todos os apps. |
 | Cada tela com os seus apps | Cada Dock mostra só os apps abertos na sua tela; os fixados ficam no Dock da tela principal. Desligado: todos os Docks iguais. |
-| Esconder a barra de tarefas do Windows | O Dock fica no lugar dela. Ao sair do DockWin, a barra volta exatamente como estava. Sem a barra, o relógio, os controles e os ícones da bandeja ficam na ilha do DockWin; a tecla Windows continua abrindo o Iniciar. |
-| Iniciar com o Windows | Liga/desliga o início automático (ligado na primeira execução). |
+| Esconder a barra de tarefas do Windows | O Dock fica no lugar dela. Ao sair do DockWin, a barra volta exatamente como estava. Com "Iniciar com o Windows" ligado, ela continua escondida ao desligar o PC, para não aparecer e sumir de novo na próxima entrada; volta ao sair do DockWin, ao desligar o início automático ou ao desinstalar. Sem a barra, o relógio, os controles e os ícones da bandeja ficam na ilha do DockWin; a tecla Windows continua abrindo o Iniciar. |
+| Iniciar com o Windows | Liga/desliga o início automático (ligado na primeira execução). Abre logo ao entrar no Windows, sem esperar os outros apps da inicialização. Desligar em Configurações › Aplicativos › Inicialização ou no Gerenciador de Tarefas também vale. |
 | Atualizar automaticamente | Procura versão nova no GitHub e instala sozinho. |
 
 Configuração em `%AppData%\DockWin\config.json`; erros em `%AppData%\DockWin\log.txt`.

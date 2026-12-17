@@ -2,6 +2,8 @@
   Instalador do DockWin (WiX Toolset 5).
   - Instala só para o usuário atual (sem pedir administrador) em %LocalAppData%\Programs\DockWin.
   - Atalho no menu Iniciar, inicia com o Windows, abre o app ao terminar.
+  - Iniciar com o Windows: a chave Run daqui (reserva) + a tarefa agendada "ao fazer logon" que o próprio app cria
+    (AutoStart, em Native.cs: roda logo na entrada). Desinstalar apaga a tarefa e devolve a barra do Windows (opção restaurar do exe).
   - Fecha o DockWin aberto antes de atualizar/desinstalar com WM_CLOSE (CloseMessage): assim ele
     devolve a barra de tarefas do Windows e tira a faixa reservada antes de sair.
   - UpgradeCode NUNCA deve mudar: é o que faz uma versão nova substituir a antiga.
@@ -51,10 +53,11 @@
       </Component>
     </StandardDirectory>
 
-    <!-- Iniciar com o Windows (o mesmo valor que o app liga/desliga). Some ao desinstalar. -->
+    <!-- Iniciar com o Windows (o mesmo valor que o app liga/desliga). Some ao desinstalar.
+         "- -auto": aberto pelo Windows (a segunda cópia, da tarefa agendada, sai quieta). -->
     <Component Id="RunAtStartup" Directory="INSTALLFOLDER" Guid="*">
       <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="DockWin"
-                     Type="string" Value="&quot;[INSTALLFOLDER]DockWin.exe&quot;" KeyPath="yes" />
+                     Type="string" Value="&quot;[INSTALLFOLDER]DockWin.exe&quot; --auto" KeyPath="yes" />
     </Component>
 
     <!-- Fecha o DockWin em execução (WM_CLOSE = saída normal, devolve a barra do Windows). -->
@@ -64,7 +67,23 @@
     <!-- Abre o DockWin no fim da instalação/atualização. -->
     <CustomAction Id="LaunchDockWin" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]DockWin.exe&quot;"
                   Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+
+    <!-- Desinstalar (não atualizar): apaga a tarefa agendada "DockWin (usuário)" que o app criou. Sem janela. -->
+    <SetProperty Id="RemoveLogonTask" Sequence="execute" Before="RemoveLogonTask"
+                 Value="&quot;[System64Folder]schtasks.exe&quot; /Delete /TN &quot;DockWin ([LogonUser])&quot; /F" />
+    <CustomAction Id="RemoveLogonTask" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+
+    <!-- Desinstalar (não atualizar): com "Iniciar com o Windows" + "Esconder a barra", a barra do Windows fica
+         escondida entre um login e outro; "- -restaurar" devolve como era antes do DockWin (e sai). -->
+    <SetProperty Id="RestoreTaskbar" Sequence="execute" Before="RestoreTaskbar"
+                 Value="&quot;[INSTALLFOLDER]DockWin.exe&quot; --restaurar" />
+    <CustomAction Id="RestoreTaskbar" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+
     <InstallExecuteSequence>
+      <Custom Action="RestoreTaskbar" Before="RemoveLogonTask" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RemoveLogonTask" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="LaunchDockWin" After="InstallFinalize" Condition="NOT REMOVE" />
     </InstallExecuteSequence>
 

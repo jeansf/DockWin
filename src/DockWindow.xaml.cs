@@ -101,6 +101,8 @@ namespace DockWin
 
         // ilha de status (relógio, central de controle, NotchyWin): só no Dock da tela principal
         StatusWindow? _status;
+        /// <summary>A ilha só nasce depois da primeira pintura do Dock (volume, rede e mídia do Windows levam ~0,5 s).</summary>
+        bool _statusAllowed, _statusQueued;
 
         readonly Stopwatch _clock = Stopwatch.StartNew();
         double _lastFrame;
@@ -568,6 +570,19 @@ namespace DockWin
             }
             if (_status == null)
             {
+                if (!_statusAllowed)
+                {
+                    if (!_statusQueued)
+                    {
+                        _statusQueued = true;
+                        Dispatcher.BeginInvoke(() =>
+                        {
+                            _statusAllowed = true;
+                            UpdateBounds();
+                        }, DispatcherPriority.Background);
+                    }
+                    return;
+                }
                 try
                 {
                     _status = new StatusWindow(_app, _settings);

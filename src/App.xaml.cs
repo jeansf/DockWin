@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using WinForms = System.Windows.Forms;
 
@@ -48,17 +50,43 @@ namespace DockWin
                 return;
             }
 
-            bool quitOther =Array.Exists(e.Args, a => a.Equals("--sair", StringComparison.OrdinalIgnoreCase));
+            bool quitOther = Array.Exists(e.Args, a => a.Equals("--sair", StringComparison.OrdinalIgnoreCase));
+            // --restaurar (desinstalador): devolve a barra do Windows que ficou escondida entre um login e outro
+            bool restore = Array.Exists(e.Args, a => a.Equals("--restaurar", StringComparison.OrdinalIgnoreCase));
+            // aberto pelo Windows ao entrar (tarefa agendada ou chave Run; ver AutoStart)
+            bool auto = Array.Exists(e.Args, a => a.Equals(AutoStart.Arg, StringComparison.OrdinalIgnoreCase));
             _mutex = new Mutex(true, MutexName, out _ownsMutex);
             if (!_ownsMutex || quitOther)
             {
-                // já está rodando: pede para a outra cópia abrir as preferências (ou sair, com --sair) e sai
+                // já está rodando: pede para a outra cópia abrir as preferências (ou sair, com --sair/--restaurar:
+                // ao sair ela devolve a barra) e sai. Com --auto sai quieta: a tarefa e a chave Run abrem duas
+                // cópias ao entrar no Windows
                 try
                 {
-                    if (EventWaitHandle.TryOpenExisting(quitOther ? QuitEventName : ShowEventName, out var ev)) { ev.Set(); ev.Dispose(); }
+                    if (!auto && EventWaitHandle.TryOpenExisting(quitOther || restore ? QuitEventName : ShowEventName, out var ev)) { ev.Set(); ev.Dispose(); }
                 }
                 catch { /* ignore */ }
                 Shutdown();
+                return;
+            }
+            // não vai abrir o Dock: com o "Iniciar com o Windows" desligado (no DockWin, nas Configurações ou no
+            // Gerenciador de Tarefas) a tarefa agendada ainda roda; ou é o desinstalador. Se a barra do Windows
+            // ficou escondida do último login (ver SessionEnding), devolve antes de sair
+            bool disabled = auto && Settings.DevFolder == null && (!AutoStart.IsEnabled() || AutoStart.DisabledByUser());
+            if (restore || disabled)
+            {
+                var saved = Settings.Load(out _);
+                if (!saved.TaskbarHiddenByUs)
+                {
+                    Shutdown();
+                    return;
+                }
+                WhenExplorerReady(() =>
+                {
+                    TaskbarHider.Restore(saved);
+                    Log.Info("Barra do Windows devolvida (" + (restore ? "--restaurar" : "início automático desligado") + ")");
+                    Shutdown();
+                });
                 return;
             }
 
@@ -76,17 +104,92 @@ namespace DockWin
             SessionEnding += (_, _) =>
             {
                 StopTrayIcons();
-                TaskbarHider.Restore(_settings, background: true, waitMs: 2000);
+                // com "Iniciar com o Windows" + "Esconder a barra", a barra fica escondida para o próximo login: o
+                // Explorer já nasce com ela oculta e o Dock só confere (nada pisca). Ela volta ao sair do DockWin,
+                // com o início automático desligado (acima) ou ao desinstalar (--restaurar)
+                _keepTaskbarHidden = _settings.HideTaskbar && _settings.TaskbarHiddenByUs && Settings.DevFolder == null
+                    && AutoStart.IsEnabled() && !AutoStart.DisabledByUser();
+                if (_keepTaskbarHidden) Log.Info("Saindo do Windows: a barra fica escondida para o próximo login");
+                else TaskbarHider.Restore(_settings, background: true, waitMs: 2000);
             };
 
             _settings = Settings.Load(out bool firstRun);
+            if (firstRun) _settings.Save();
+            ListenForSecondInstance();
+
+            // a tarefa agendada roda na entrada, às vezes antes do Explorer: o Dock precisa da barra dele (faixa
+            // reservada, esconder a barra) e a nossa bandeja não pode nascer antes da dele (o Explorer acharia que
+            // já há outra barra)
+            if (auto) WhenExplorerReady(() => Begin(firstRun));
+            else Begin(firstRun);
+        }
+
+        /// <summary>Windows desligando/saindo da conta: a barra do Windows fica escondida para o próximo login.</summary>
+        bool _keepTaskbarHidden;
+
+        /// <summary>
+        /// Roda <paramref name="ready"/> com a barra do Explorer pronta: na hora, se ela já existe; senão quando o
+        /// Explorer avisar que terminou de montá-la (TaskbarCreated, o mesmo aviso que os apps da bandeja usam).
+        /// Reserva, se o aviso escapar: a barra existe há 3 s; ou 2 min sem barra (abre assim mesmo).
+        /// </summary>
+        void WhenExplorerReady(Action ready)
+        {
+            if (TaskbarHider.ExplorerTray() != IntPtr.Zero)
+            {
+                ready();
+                return;
+            }
+            var started = DateTime.UtcNow;
+            DateTime? seen = null;
+            bool done = false;
+            HwndSource? listener = null;
+            var poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            void Finish(string how)
+            {
+                if (done) return;
+                done = true;
+                poll.Stop();
+                try { listener?.Dispose(); } catch { /* ignore */ }
+                Log.Info("Ao entrar: " + how + " em " + (DateTime.UtcNow - started).TotalSeconds.ToString("0.0") + " s");
+                if (!IsQuitting) ready();
+            }
+            uint created = Native.RegisterWindowMessage("TaskbarCreated");
+            try
+            {
+                // janela de topo invisível: o aviso vai para as janelas de topo (uma só de mensagens não recebe)
+                listener = new HwndSource(new HwndSourceParameters("DockWin - Espera")
+                {
+                    WindowStyle = unchecked((int)0x80000000), // WS_POPUP, sem WS_VISIBLE
+                    PositionX = -20000,
+                    PositionY = -20000,
+                    Width = 1,
+                    Height = 1,
+                });
+                listener.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
+                {
+                    if (created != 0 && msg == (int)created) Dispatcher.BeginInvoke(() => Finish("barra do Explorer avisou que está pronta"));
+                    return IntPtr.Zero;
+                });
+            }
+            catch (Exception ex) { Log.Error(ex); }
+            poll.Tick += (_, _) =>
+            {
+                if (TaskbarHider.ExplorerTray() != IntPtr.Zero)
+                {
+                    seen ??= DateTime.UtcNow;
+                    if (DateTime.UtcNow - seen.Value > TimeSpan.FromSeconds(3)) Finish("barra do Explorer pronta (sem o aviso)");
+                }
+                else if (DateTime.UtcNow - started > TimeSpan.FromMinutes(2)) Finish("a barra do Explorer não apareceu");
+            };
+            poll.Start();
+        }
+        /// <summary>Abre os Docks; o resto vem depois da primeira pintura (ao entrar no Windows tudo disputa o PC).</summary>
+        void Begin(bool firstRun)
+        {
             // fechado à força com a barra escondida e a opção desligada depois: devolve agora
             if (_settings.TaskbarHiddenByUs && !_settings.HideTaskbar) TaskbarHider.Restore(_settings);
-            if (firstRun) _settings.Save();
-
             _tracker = new WindowTracker();
             SyncDocks();
-            _tracker.Start();
             // monitor ligado/desligado ou trocado de principal: um Dock para cada tela de novo
             _screensDebounce.Tick += (_, _) =>
             {
@@ -94,9 +197,15 @@ namespace DockWin
                 SyncDocks();
             };
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+            // prioridade Background: roda depois de os Docks se pintarem
+            Dispatcher.BeginInvoke(() => FinishStartup(firstRun), DispatcherPriority.Background);
+        }
 
+        void FinishStartup(bool firstRun)
+        {
+            if (IsQuitting) return;
+            _tracker?.Start(); // os apps abertos entram no Dock com a animação de sempre
             _tray = new TrayIcon(this, _settings);
-            ListenForSecondInstance();
             SyncWinKey();
             // lista de apps e fixados do Iniciar (uns segundos, em segundo plano): o primeiro Iniciar já abre completo
             Dispatcher.BeginInvoke(() => _ = AppCatalog.LoadAsync(TimeSpan.Zero), DispatcherPriority.ApplicationIdle);
@@ -114,15 +223,16 @@ namespace DockWin
 
             if (firstRun)
             {
-                if (Settings.DevFolder == null) AutoStart.Set(true);
+                if (Settings.DevFolder == null) Task.Run(() => AutoStart.Set(true));
                 ShowPreferences();
             }
             else if (AutoStart.IsEnabled() && Settings.DevFolder == null)
             {
-                AutoStart.Set(true); // regrava o caminho: se o exe mudou de pasta, continua iniciando com o Windows
+                // regrava o caminho (se o exe mudou de pasta, continua iniciando com o Windows) e cria a tarefa
+                // agendada de quem ainda só tinha a chave Run; fora da thread da interface (Agendador por COM)
+                Task.Run(() => AutoStart.Set(true));
             }
         }
-
         void OnDisplaySettingsChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() =>
         {
             _screensDebounce.Stop();
@@ -485,7 +595,7 @@ namespace DockWin
             // antes de tudo: com a nossa bandeja ligada, os pedidos ao Explorer passariam por ela (nesta thread)
             StopTrayIcons();
             foreach (var d in _docks) d.ReleaseAppBar(); // primeiro: senão o Explorer espera o Dock e o Dock espera o Explorer
-            TaskbarHider.Restore(_settings);
+            if (!_keepTaskbarHidden) TaskbarHider.Restore(_settings);
             _tray?.Dispose();
             _tray = null;
             foreach (var d in _docks.ToList()) d.Close();
@@ -497,7 +607,7 @@ namespace DockWin
         {
             _winKey?.Dispose();
             StopTrayIcons();
-            TaskbarHider.Restore(_settings);
+            if (!_keepTaskbarHidden) TaskbarHider.Restore(_settings);
             _tray?.Dispose();
             _tracker?.Dispose();
             _showEvent?.Dispose();
