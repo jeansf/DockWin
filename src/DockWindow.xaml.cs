@@ -269,7 +269,7 @@ namespace DockWin
             bool primary = IsPrimary || _demo;
 
             // Iniciar na tela principal, e nas outras com a opção "Iniciar em todas as telas" (abre na tela do clique)
-            if (_settings.ShowStart && (primary || _settings.StartOnAllScreens)) wanted.Add((DockKind.Start, "start", null, null, null));
+            if (Settings.On(_settings.StartWhere, primary)) wanted.Add((DockKind.Start, "start", null, null, null));
             int afterLastApp = wanted.Count; // os abertos não fixados entram logo depois do último app fixado
             foreach (var pin in _settings.Pinned)
             {

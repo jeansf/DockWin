@@ -56,8 +56,9 @@ namespace DockWin
                 SetWhere(_settings.ClockWhere, ClockOff, ClockPrimary, ClockAll);
                 SetWhere(_settings.ControlsWhere, ControlsOff, ControlsPrimary, ControlsAll);
                 SetWhere(_settings.TrayWhere, TrayOff, TrayPrimary, TrayAll);
+                SetWhere(_settings.StartWhere, StartOff, StartPrimary, StartAll);
                 // "todas as telas" só existe com um Dock em cada tela
-                foreach (var all in new[] { ClockAll, ControlsAll, TrayAll })
+                foreach (var all in new[] { ClockAll, ControlsAll, TrayAll, StartAll })
                 {
                     all.IsEnabled = _settings.AllScreens;
                     all.Opacity = _settings.AllScreens ? 1 : 0.45;
@@ -72,12 +73,7 @@ namespace DockWin
                 PerScreenSwitch.IsChecked = _settings.PerScreenApps;
                 PerScreenRow.IsEnabled = _settings.AllScreens; // só faz sentido com um Dock em cada tela
                 PerScreenRow.Opacity = _settings.AllScreens ? 1 : 0.45;
-                StartSwitch.IsChecked = _settings.ShowStart;
-                StartAllSwitch.IsChecked = _settings.StartOnAllScreens;
                 WinKeySwitch.IsChecked = _settings.WinKeyOpensLauncher;
-                bool startAll = _settings.ShowStart && _settings.AllScreens; // só com o Iniciar ligado e um Dock em cada tela
-                StartAllRow.IsEnabled = startAll;
-                StartAllRow.Opacity = startAll ? 1 : 0.45;
                 TrashSwitch.IsChecked = _settings.ShowTrash;
                 AutoHideSwitch.IsChecked = _settings.AutoHide;
                 OnlyMaxSwitch.IsChecked = _settings.AutoHideOnlyMaximized;
@@ -137,8 +133,7 @@ namespace DockWin
                 s.TrayWhere = Where(TrayOff, TrayPrimary, TrayAll);
                 s.AllScreens = v(ScreensSwitch);
                 s.PerScreenApps = v(PerScreenSwitch);
-                s.ShowStart = v(StartSwitch);
-                s.StartOnAllScreens = v(StartAllSwitch);
+                s.StartWhere = Where(StartOff, StartPrimary, StartAll);
                 s.WinKeyOpensLauncher = v(WinKeySwitch);
                 s.ShowTrash = v(TrashSwitch);
                 s.AutoHide = v(AutoHideSwitch);

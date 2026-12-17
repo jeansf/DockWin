@@ -111,9 +111,14 @@ namespace DockWin
         /// <summary>Fixados da barra do Windows já vistos (para trazer só os novos e saber quais foram desafixados).</summary>
         [JsonPropertyName("fixadosWindowsVistos")] public List<string>? WindowsPinsSeen { get; set; }
         [JsonPropertyName("mostrarAbertos")] public bool ShowRunning { get; set; } = true;
-        [JsonPropertyName("mostrarIniciar")] public bool ShowStart { get; set; } = true;
-        /// <summary>Iniciar também nos Docks das outras telas (o Iniciar do DockWin abre na tela do clique).</summary>
-        [JsonPropertyName("iniciarTodasTelas")] public bool StartOnAllScreens { get; set; }
+        /// <summary>Botão Iniciar: oculto, só no Dock da tela principal ou em todos (o Iniciar do DockWin abre na tela do clique).</summary>
+        [JsonPropertyName("botaoIniciar")] public IslandWhere StartWhere { get; set; } = IslandWhere.Primary;
+        /// <summary>Versões antigas: botão Iniciar ligado/desligado. Lido uma vez e convertido em <see cref="StartWhere"/>.</summary>
+        [JsonPropertyName("mostrarIniciar"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? LegacyShowStart { get; set; }
+        /// <summary>Versões antigas: Iniciar também nas outras telas. Convertido em <see cref="StartWhere"/>.</summary>
+        [JsonPropertyName("iniciarTodasTelas"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? LegacyStartAll { get; set; }
         /// <summary>Tecla Windows sozinha abre o Iniciar do DockWin (na tela do mouse) em vez do Iniciar do Windows.</summary>
         [JsonPropertyName("teclaWindowsIniciar")] public bool WinKeyOpensLauncher { get; set; } = true;
         /// <summary>
@@ -200,6 +205,10 @@ namespace DockWin
             if (!Enum.IsDefined(ClockWhere)) ClockWhere = IslandWhere.Primary;
             if (!Enum.IsDefined(ControlsWhere)) ControlsWhere = IslandWhere.Primary;
             if (!Enum.IsDefined(TrayWhere)) TrayWhere = IslandWhere.Primary;
+            if (LegacyShowStart != null || LegacyStartAll != null)
+                StartWhere = LegacyShowStart == false ? IslandWhere.Hidden : LegacyStartAll == true ? IslandWhere.All : IslandWhere.Primary;
+            LegacyShowStart = LegacyStartAll = null;
+            if (!Enum.IsDefined(StartWhere)) StartWhere = IslandWhere.Primary;
             IconSize = Math.Clamp(double.IsFinite(IconSize) ? IconSize : 54, MinSize, MaxSize);
             MagnifiedSize = Math.Clamp(double.IsFinite(MagnifiedSize) ? MagnifiedSize : 92, IconSize, MaxMagnified);
         }

@@ -197,27 +197,17 @@
                             </Grid>
                             <Border Style="{StaticResource RowLine}" />
                             <Grid Style="{StaticResource Row}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,12,0">
+                                <StackPanel>
                                     <TextBlock Text="Botão Iniciar" Style="{StaticResource RowTitle}" />
-                                    <TextBlock Text="Abre o Iniciar do DockWin: pesquisa, os apps fixados e todos os apps instalados." Style="{StaticResource RowDesc}" />
+                                    <TextBlock Text="Abre o Iniciar do DockWin: pesquisa, os apps fixados e todos os apps instalados (na tela do clique)." Style="{StaticResource RowDesc}" />
+                                    <Border Style="{StaticResource SegmentBox}" HorizontalAlignment="Left" Margin="0,8,0,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="StartOff" GroupName="StartButton" Content="Oculto" Style="{StaticResource Segment}" Click="Option_Click" />
+                                            <RadioButton x:Name="StartPrimary" GroupName="StartButton" Content="Tela principal" Style="{StaticResource Segment}" Click="Option_Click" />
+                                            <RadioButton x:Name="StartAll" GroupName="StartButton" Content="Todas as telas" Style="{StaticResource Segment}" Click="Option_Click" />
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
-                                <CheckBox x:Name="StartSwitch" Grid.Column="1" Style="{StaticResource Switch}" Click="Option_Click" />
-                            </Grid>
-                            <Border Style="{StaticResource RowLine}" />
-                            <Grid x:Name="StartAllRow" Style="{StaticResource Row}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,12,0">
-                                    <TextBlock Text="Iniciar em todas as telas" Style="{StaticResource RowTitle}" />
-                                    <TextBlock Text="O botão Iniciar também nos Docks das outras telas (abre na tela do clique). Desligado, fica só na tela principal." Style="{StaticResource RowDesc}" />
-                                </StackPanel>
-                                <CheckBox x:Name="StartAllSwitch" Grid.Column="1" Style="{StaticResource Switch}" Click="Option_Click" />
                             </Grid>
                             <Border Style="{StaticResource RowLine}" />
                             <Grid Style="{StaticResource Row}">
