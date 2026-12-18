@@ -7,6 +7,19 @@ using System.Text.Json.Serialization;
 
 namespace DockWin
 {
+    /// <summary>De onde vem um ícone da bandeja já visto (ver <see cref="Settings.TrayKnown"/>).</summary>
+    internal sealed class TrayIconInfo
+    {
+        /// <summary>Nome do exe, em minúsculas (sem a pasta, que muda com a versão).</summary>
+        [JsonPropertyName("exe")] public string Exe { get; set; } = "";
+        /// <summary>Classe da janela dona do ícone, sem as partes que mudam a cada execução.</summary>
+        [JsonPropertyName("classe")] public string Class { get; set; } = "";
+        [JsonPropertyName("uid")] public uint Uid { get; set; }
+        /// <summary>Primeira linha da dica quando foi visto (só para desempatar).</summary>
+        [JsonPropertyName("nome")] public string Name { get; set; } = "";
+        [JsonPropertyName("visto")] public DateTime Seen { get; set; }
+    }
+
     /// <summary>
     /// Item fixado no Dock (a posição na lista é a posição no Dock): app, pasta, arquivo ou separador.
     /// </summary>
@@ -105,6 +118,12 @@ namespace DockWin
         [JsonPropertyName("bandejaFixados")] public List<string>? TrayPinned { get; set; }
         /// <summary>Ordem dos ícones da bandeja arrumada pelo usuário (na ilha e no "^"). Os que não estão aqui vêm depois.</summary>
         [JsonPropertyName("bandejaOrdem")] public List<string>? TrayOrder { get; set; }
+        /// <summary>
+        /// Ícones da bandeja já vistos (chave de <see cref="TrayHost.Key"/> → de onde vem). Serve para reconhecer o mesmo
+        /// ícone quando a chave muda (o Discord e outros apps Electron tiram o GUID do caminho, que muda a cada versão)
+        /// e para saber quais são novos (esses seguem o "à mostra" do Windows).
+        /// </summary>
+        [JsonPropertyName("bandejaVistos")] public Dictionary<string, TrayIconInfo>? TrayKnown { get; set; }
         /// <summary>A nossa bandeja estava ligada. Se o app caiu assim, a próxima abertura avisa os apps para devolverem os ícones ao Explorer.</summary>
         [JsonPropertyName("bandejaLigada")] public bool TrayHostedByUs { get; set; }
         /// <summary>Mostra também os apps abertos que não estão fixados.</summary>

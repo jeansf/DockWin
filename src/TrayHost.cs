@@ -47,11 +47,13 @@ namespace DockWin
             _debounce.Tick += (_, _) =>
             {
                 _debounce.Stop();
+                Reconcile();
                 Changed?.Invoke();
             };
             _shell.NotificationArea.TrayIcons.CollectionChanged += OnCollectionChanged;
             _shell.NotificationArea.Initialize();
             foreach (var i in _shell.NotificationArea.TrayIcons) Watch(i);
+            Reconcile();
         }
 
         /// <summary>Ícones que valem a pena mostrar (sem os escondidos pelo próprio app e sem rede/volume, que a ilha já tem).</summary>
@@ -135,7 +137,152 @@ namespace DockWin
         /// novas" e faria o ícone perder o lugar.
         /// </summary>
         public static string Key(MsTray.NotifyIcon i) =>
-            i.GUID != Guid.Empty ? i.GUID.ToString().ToLowerInvariant() : Path.GetFileName(i.Path ?? "").ToLowerInvariant() + ":" + i.UID;
+            i.GUID != Guid.Empty ? i.GUID.ToString().ToLowerInvariant() : ExeName(i) + ":" + i.UID;
+
+        static string ExeName(MsTray.NotifyIcon i) => Path.GetFileName(i.Path ?? "").ToLowerInvariant();
+
+        /// <summary>
+        /// Classe da janela dona do ícone sem o que muda a cada execução ou versão: WPF "HwndWrapper[app;;guid]",
+        /// WinForms "WindowsForms10.Window.8.app.0.hash_r9_ad1", sequências hexadecimais longas.
+        /// </summary>
+        static string ClassOf(MsTray.NotifyIcon i)
+        {
+            try
+            {
+                string c = Native.GetClass(i.HWnd);
+                int b = c.IndexOf('[');
+                if (b >= 0) c = c.Substring(0, b);
+                c = Regex.Replace(c, @"\.app\..*$", ".app");
+                return Regex.Replace(c, "[0-9A-Fa-f]{8,}", "#");
+            }
+            catch { return ""; }
+        }
+
+        // ------------------------------------------------------------------ reconhecer o mesmo ícone
+
+        /// <summary>
+        /// Anota os ícones presentes em <see cref="Settings.TrayKnown"/> e conserta a chave dos que mudaram de chave sem
+        /// mudar de app. Um ícone nunca visto (fora de vistos, ordem e fixados):
+        /// 1. Se o mesmo exe tem um ícone guardado que não está presente agora, é ele com outra chave (o Discord e
+        ///    outros apps Electron tiram o GUID do caminho, que tem a versão; outros mudam o UID): a chave antiga é
+        ///    trocada pela nova na ordem e nos fixados. Com mais de um candidato, desempata pela classe da janela,
+        ///    pelo UID e pela dica; sem desempate, não troca. O explorer.exe nunca entra aqui: os ícones dele
+        ///    (Bluetooth, microfone em uso, remover hardware...) têm cada um o seu GUID fixo e não podem ser trocados
+        ///    entre si quando um some e outro aparece.
+        /// 2. Senão é novo de verdade: depois da primeira escolha, entra à mostra se o Windows o mostra.
+        /// </summary>
+        void Reconcile()
+        {
+            if (_disposed) return;
+            try
+            {
+                var present = _shell.NotificationArea.TrayIcons
+                    .Where(i => !IsDuplicateOfIsland(i) && (i.GUID != Guid.Empty || !string.IsNullOrEmpty(i.Path)))
+                    .ToList();
+                // primeira vez com esta versão: o que já está aí só é anotado (não muda o que o usuário já arrumou)
+                bool firstTime = _settings.TrayKnown == null;
+                var known = _settings.TrayKnown ??= new Dictionary<string, TrayIconInfo>();
+                var order = _settings.TrayOrder;
+                var pinned = _settings.TrayPinned;
+                var presentKeys = new HashSet<string>(present.Select(Key));
+                bool changed = false;
+
+                foreach (var i in present)
+                {
+                    string key = Key(i);
+                    string exe = ExeName(i);
+                    var info = new TrayIconInfo { Exe = exe, Class = ClassOf(i), Uid = i.UID, Name = DisplayName(i), Seen = DateTime.Now };
+                    bool seen = firstTime || known.ContainsKey(key) || order?.Contains(key) == true || pinned?.Contains(key) == true;
+                    if (!seen && exe.Length > 0 && exe != "explorer.exe")
+                    {
+                        string? old = FindRenamed(info, presentKeys);
+                        if (old != null)
+                        {
+                            Log.Info($"Bandeja: {exe} trocou de chave ({old} → {key}), mantém o lugar");
+                            Rename(old, key);
+                            seen = true;
+                        }
+                    }
+                    if (!seen && pinned != null && PromotedByWindows(i) && !pinned.Contains(key))
+                        pinned.Add(key);
+                    // grava a data só uma vez por dia (o config não precisa ser regravado a cada ícone que pisca)
+                    if (!known.TryGetValue(key, out var was) || was.Exe != info.Exe || was.Class != info.Class
+                        || was.Uid != info.Uid || was.Seen.Date != info.Seen.Date)
+                    {
+                        known[key] = info;
+                        changed = true;
+                    }
+                    if (!seen) changed = true;
+                }
+
+                // não deixa crescer sem fim: some o que não aparece há um ano e não está na ordem nem nos fixados
+                foreach (var k in known.Where(p => p.Value.Seen < DateTime.Now.AddDays(-365)
+                             && order?.Contains(p.Key) != true && pinned?.Contains(p.Key) != true).Select(p => p.Key).ToList())
+                {
+                    known.Remove(k);
+                    changed = true;
+                }
+                if (changed) _settings.Save();
+            }
+            catch (Exception ex) { Log.Error(ex); }
+        }
+
+        /// <summary>A chave guardada (ausente agora) que é este mesmo ícone do mesmo exe, ou null se não der para saber.</summary>
+        string? FindRenamed(TrayIconInfo now, HashSet<string> presentKeys)
+        {
+            var stored = new HashSet<string>();
+            if (_settings.TrayKnown != null) stored.UnionWith(_settings.TrayKnown.Keys);
+            if (_settings.TrayOrder != null) stored.UnionWith(_settings.TrayOrder);
+            if (_settings.TrayPinned != null) stored.UnionWith(_settings.TrayPinned);
+
+            var candidates = new List<(string Key, TrayIconInfo? Info)>();
+            foreach (string k in stored)
+            {
+                if (presentKeys.Contains(k)) continue;
+                TrayIconInfo? info = null;
+                _settings.TrayKnown?.TryGetValue(k, out info);
+                string exe = info?.Exe ?? ExeOfKey(k);
+                if (exe == now.Exe) candidates.Add((k, info));
+            }
+            if (candidates.Count == 0) return null;
+            if (candidates.Count == 1) return candidates[0].Key;
+            foreach (var test in new Func<TrayIconInfo, bool>[]
+                     {
+                         c => c.Class == now.Class,
+                         c => c.Uid == now.Uid,
+                         c => c.Name.Length > 0 && string.Equals(c.Name, now.Name, StringComparison.CurrentCultureIgnoreCase),
+                     })
+            {
+                var narrowed = candidates.Where(c => c.Info != null && test(c.Info)).ToList();
+                if (narrowed.Count == 1) return narrowed[0].Key;
+                if (narrowed.Count > 1) candidates = narrowed;
+            }
+            return null;
+        }
+
+        /// <summary>O exe de uma chave "nome do exe:UID" (configs antigos, sem <see cref="Settings.TrayKnown"/>); GUID dá "".</summary>
+        static string ExeOfKey(string key)
+        {
+            int c = key.LastIndexOf(':');
+            return c > 0 ? key.Substring(0, c) : "";
+        }
+
+        /// <summary>Troca a chave antiga pela nova na ordem, nos fixados e nos vistos, no mesmo lugar.</summary>
+        void Rename(string old, string key)
+        {
+            static void In(List<string>? list, string old, string key)
+            {
+                if (list == null) return;
+                int at = list.IndexOf(old);
+                if (at < 0) return;
+                list.Remove(key);
+                at = list.IndexOf(old);
+                list[at] = key;
+            }
+            In(_settings.TrayOrder, old, key);
+            In(_settings.TrayPinned, old, key);
+            _settings.TrayKnown?.Remove(old);
+        }
 
         List<string> PinnedKeys() => _settings.TrayPinned ?? new List<string>();
 
@@ -165,7 +312,12 @@ namespace DockWin
         {
             if (string.IsNullOrEmpty(i.Path)) return false;
             _windowsPromoted ??= ReadPromoted();
-            return _windowsPromoted.TryGetValue(i.Path.ToLowerInvariant(), out bool p) && p;
+            if (_windowsPromoted.TryGetValue(i.Path.ToLowerInvariant(), out bool p)) return p;
+            // versão nova numa pasta nova (Discord: app-1.0.9xxx): o Windows ainda não tem esse caminho; vale a
+            // escolha feita para o mesmo exe em outra pasta. O explorer.exe tem vários ícones: não generaliza.
+            string exe = ExeName(i);
+            if (exe.Length == 0 || exe == "explorer.exe") return false;
+            return _windowsPromoted.Any(e => e.Value && Path.GetFileName(e.Key) == exe);
         }
 
         static Dictionary<string, bool> ReadPromoted()
