@@ -17,7 +17,9 @@ namespace DockWin
     /// <summary>
     /// Iniciar do DockWin: abre pelo botão Iniciar de qualquer Dock (na tela dele) e pela tecla Windows (na tela do
     /// mouse), no lugar do Iniciar do Windows, que só abre na tela principal. Pesquisa (já com o foco: é só digitar),
-    /// os fixados do Iniciar do Windows e todos os apps instalados (<see cref="AppCatalog"/>, a mesma lista).
+    /// os fixados do Iniciar do Windows e todos os apps instalados (<see cref="AppCatalog"/>, a mesma lista). A pesquisa
+    /// também acha os apps pelo nome do exe/pacote ("note" → Bloco de Notas) e páginas das Configurações e do Painel de
+    /// Controle (<see cref="SystemItems"/>: "Adicionar ou remover programas"…), em "Configurações" depois dos apps.
     /// Botão direito num app fixado: desafixar (fixar, o Windows só deixa pelos menus dele). Setas + Enter abrem.
     /// Rodapé: Iniciar do Windows, Explorador, Configurações e o botão de desligar.
     /// </summary>
@@ -26,11 +28,19 @@ namespace DockWin
         public const double PanelWidth = 560;
         const double BodyHeight = 460;
 
-        static readonly Brush Opaque = MakeOpaque();
+        /// <summary>
+        /// O vidro do NotchyWin (aparência "vidro" do painel dele): degradê escuro translúcido com a borda clara
+        /// (<see cref="Ui.Rim"/>); sem desfoque de verdade (janela em camadas não aceita o acrílico do DWM).
+        /// </summary>
+        static readonly Brush Glass = MakeGlass();
 
-        static Brush MakeOpaque()
+        static Brush MakeGlass()
         {
-            var b = new LinearGradientBrush(Color.FromRgb(0x2C, 0x2C, 0x30), Color.FromRgb(0x1E, 0x1E, 0x21), 90);
+            var b = new LinearGradientBrush(new GradientStopCollection
+            {
+                new GradientStop(Color.FromArgb(0xD2, 0x32, 0x32, 0x37), 0),
+                new GradientStop(Color.FromArgb(0xE2, 0x1B, 0x1B, 0x1E), 1),
+            }, new Point(0, 0), new Point(0, 1));
             b.Freeze();
             return b;
         }
@@ -63,7 +73,7 @@ namespace DockWin
                 VerticalContentAlignment = VerticalAlignment.Center,
                 Padding = new Thickness(0),
             };
-            _placeholder = Ui.Text("Pesquisar apps", 14, Ui.Gray);
+            _placeholder = Ui.Text("Pesquisar apps e configurações", 14, Ui.Gray);
             _placeholder.IsHitTestVisible = false;
             _placeholder.Margin = new Thickness(3, 0, 0, 0);
             var glass = Ui.Glyph("", 14, Ui.Gray);
@@ -126,8 +136,7 @@ namespace DockWin
                 footer.Children.Add(b);
             }
 
-            // painel grande com muito texto: fundo opaco (o vidro das janelas pequenas deixaria ver o que está atrás)
-            Panel.Background = Opaque;
+            Panel.Background = Glass;
             Panel.Padding = new Thickness(14);
 
             var root = new StackPanel();
@@ -206,18 +215,25 @@ namespace DockWin
             if (q.Trim().Length > 0)
             {
                 var found = AppCatalog.Find(_apps, q);
-                if (found.Count == 0)
+                var system = SystemItems.Find(q, _apps);
+                if (found.Count == 0 && system.Count == 0)
                 {
-                    var none = Ui.Text("Nenhum app encontrado para “" + q.Trim() + "”.", 13, Ui.Gray);
+                    var none = Ui.Text("Nada encontrado para “" + q.Trim() + "”.", 13, Ui.Gray);
                     none.Margin = new Thickness(8, 12, 8, 0);
                     _body.Children.Add(none);
                 }
+                if (found.Count > 0 && system.Count > 0) _body.Children.Add(Header("Apps", top: 0));
                 foreach (var a in found)
                 {
                     _body.Children.Add(AppRow(a));
                     shown.Add(a);
                 }
-                Select(found.Count > 0 ? 0 : -1);
+                if (system.Count > 0)
+                {
+                    _body.Children.Add(Header("Configurações", top: found.Count > 0 ? 12 : 0));
+                    foreach (var s in system) _body.Children.Add(SystemRow(s));
+                }
+                Select(_rows.Count > 0 ? 0 : -1);
             }
             else
             {
@@ -295,6 +311,31 @@ namespace DockWin
                 e.Handled = true;
                 ShowAppMenu(a, b);
             };
+            AddRow(b, Open);
+            return b;
+        }
+
+        /// <summary>Resultado das Configurações/Painel de Controle: ícone de engrenagem/ferramenta, nome e de onde vem.</summary>
+        Border SystemRow(SystemItem s)
+        {
+            var icon = new Border
+            {
+                Width = 28,
+                Height = 28,
+                CornerRadius = new CornerRadius(7),
+                Background = Ui.Tile,
+                Margin = new Thickness(0, 0, 12, 0),
+                Child = Ui.Glyph(s.IsSettings ? "\uE713" : "\uE90F", 14),
+            };
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            text.Children.Add(Ui.Text(s.Name, 13));
+            text.Children.Add(Ui.Text(s.Kind, 11, Ui.Gray));
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(icon);
+            row.Children.Add(text);
+            void Open() => OpenAndClose(s.Target, s.Args, s.Name);
+            var b = Ui.Button(row, Open, radius: 8, padding: new Thickness(10, 5, 10, 5));
+            b.ToolTip = null;
             AddRow(b, Open);
             return b;
         }

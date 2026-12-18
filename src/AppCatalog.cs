@@ -18,6 +18,7 @@ namespace DockWin
             Name = name;
             Id = id;
             Search = AppCatalog.Normalize(name);
+            Aliases = AppCatalog.AliasesFor(Search, id);
         }
 
         public string Name { get; }
@@ -26,6 +27,11 @@ namespace DockWin
         public string Target => Shell.AppsFolder + Id;
         /// <summary>Nome sem acentos e em minúsculas, para a pesquisa.</summary>
         public string Search { get; }
+        /// <summary>
+        /// Outros nomes para a pesquisa (normalizados): o do exe ("notepad" para o Bloco de Notas), o do pacote da Loja
+        /// e o nome em inglês dos apps do Windows. Assim "note" acha o Bloco de Notas, como no Iniciar do Windows.
+        /// </summary>
+        public string[] Aliases { get; }
         public ImageSource? Icon { get; set; }
         /// <summary>Fixado no Iniciar do Windows (o menu de contexto dele tem "Desafixar de Iniciar").</summary>
         public bool StartPinned { get; set; }
@@ -203,24 +209,144 @@ namespace DockWin
             return sb.ToString();
         }
 
+        // ----- outros nomes (exe, pacote, inglês)
+
+        /// <summary>Nome em inglês/comando dos apps do Windows, pelo nome em português (normalizado).</summary>
+        static readonly Dictionary<string, string> KnownAliases = new()
+        {
+            ["bloco de notas"] = "notepad",
+            ["calculadora"] = "calculator calc",
+            ["prompt de comando"] = "cmd command prompt",
+            ["gerenciador de tarefas"] = "task manager taskmgr",
+            ["explorador de arquivos"] = "file explorer explorer",
+            ["painel de controle"] = "control panel",
+            ["editor do registro"] = "regedit registry editor",
+            ["ferramenta de captura"] = "snipping tool snip print",
+            ["configuracoes"] = "settings",
+            ["fotos"] = "photos",
+            ["relogio"] = "clock alarms timer",
+            ["mapa de caracteres"] = "charmap character map",
+            ["teclado virtual"] = "osk on-screen keyboard",
+            ["lupa"] = "magnifier magnify",
+            ["narrador"] = "narrator",
+            ["conexao de area de trabalho remota"] = "mstsc rdp remote desktop",
+            ["monitor de recursos"] = "resmon resource monitor",
+            ["informacoes do sistema"] = "msinfo32 system information",
+            ["limpeza de disco"] = "cleanmgr disk cleanup",
+            ["visualizador de eventos"] = "eventvwr event viewer",
+            ["gerenciamento do computador"] = "compmgmt computer management",
+            ["servicos"] = "services",
+            ["agendador de tarefas"] = "taskschd task scheduler",
+            ["desfragmentar e otimizar unidades"] = "defrag dfrgui",
+            ["gravador de som"] = "sound recorder",
+            ["seguranca do windows"] = "windows security defender antivirus",
+            ["central de comandos"] = "terminal",
+        };
+
+        /// <summary>Palavras que não ajudam a achar o app (aparecem em quase todos os pacotes).</summary>
+        static readonly string[] NoiseWords = { "microsoft", "windows", "app", "exe", "lnk" };
+
         /// <summary>
-        /// Pesquisa: o nome começa com o texto, depois uma palavra do nome começa com ele, depois contém.
-        /// Também aceita as iniciais ("vsc" → "Visual Studio Code").
+        /// Outros nomes de um app: o nome do exe (ID de app de programa = caminho: "...\notepad.exe" → "notepad"), o do
+        /// pacote da Loja ("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App" → "windowsnotepad", "notepad") e os de
+        /// <see cref="KnownAliases"/>.
+        /// </summary>
+        internal static string[] AliasesFor(string search, string id)
+        {
+            var set = new List<string>();
+            void Add(string? a)
+            {
+                if (string.IsNullOrWhiteSpace(a)) return;
+                a = Normalize(a.Trim());
+                if (a.Length < 2 || set.Contains(a) || search == a || Array.IndexOf(NoiseWords, a) >= 0) return;
+                set.Add(a);
+            }
+            void AddWithParts(string token)
+            {
+                Add(token);
+                // "WindowsNotepad" → "notepad"; "Microsoft.ScreenSketch" → "screen", "sketch"
+                foreach (var w in SplitCamel(token)) Add(w);
+                foreach (var prefix in new[] { "Windows", "Microsoft" })
+                    if (token.Length > prefix.Length + 2 && token.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        Add(token.Substring(prefix.Length));
+            }
+
+            int bang = id.IndexOf('!');
+            if (bang > 0 && id.IndexOf('\\') < 0)
+            {
+                // app da Loja: família do pacote (antes do "_") sem o editor ("Microsoft.")
+                string family = id.Substring(0, bang);
+                int us = family.IndexOf('_');
+                if (us > 0) family = family.Substring(0, us);
+                var segs = family.Split('.', StringSplitOptions.RemoveEmptyEntries);
+                for (int i = segs.Length > 1 ? 1 : 0; i < segs.Length; i++) AddWithParts(segs[i]);
+                string app = id.Substring(bang + 1);
+                if (!app.Equals("App", StringComparison.OrdinalIgnoreCase)) AddWithParts(app);
+            }
+            else
+            {
+                // programa: o ID é o caminho (às vezes com uma pasta conhecida em GUID no começo)
+                string file = id;
+                int slash = Math.Max(file.LastIndexOf('\\'), file.LastIndexOf('/'));
+                if (slash >= 0) file = file.Substring(slash + 1);
+                int dot = file.LastIndexOf('.');
+                if (dot > 0) file = file.Substring(0, dot);
+                if (file.Length > 0 && file.IndexOf('{') < 0) AddWithParts(file);
+            }
+
+            if (KnownAliases.TryGetValue(search, out var known))
+            {
+                Add(known);
+                foreach (var w in known.Split(' ', StringSplitOptions.RemoveEmptyEntries)) Add(w);
+            }
+            return set.ToArray();
+        }
+
+        /// <summary>"WindowsNotepad" → "Windows", "Notepad"; "notepad++" fica igual.</summary>
+        static IEnumerable<string> SplitCamel(string s)
+        {
+            int start = 0;
+            for (int i = 1; i < s.Length; i++)
+            {
+                if (char.IsUpper(s[i]) && char.IsLower(s[i - 1]))
+                {
+                    yield return s.Substring(start, i - start);
+                    start = i;
+                }
+            }
+            if (start > 0) yield return s.Substring(start);
+        }
+
+        static readonly char[] WordSeparators = { ' ', '-', '_', '.', '(', ')' };
+
+        /// <summary>
+        /// Nota de um texto contra a pesquisa (menor = melhor; -1 = não combina): o nome começa com o texto (0), uma
+        /// palavra do nome começa com ele (1), o nome contém (2), iniciais ("vsc" → "Visual Studio Code", 3), um dos
+        /// outros nomes (ou uma palavra dele) começa com ele (1) ou contém (4).
+        /// </summary>
+        internal static int Rank(string search, IReadOnlyList<string> aliases, string q)
+        {
+            if (search.StartsWith(q, StringComparison.Ordinal)) return 0;
+            var words = search.Split(WordSeparators, StringSplitOptions.RemoveEmptyEntries);
+            if (words.Any(w => w.StartsWith(q, StringComparison.Ordinal))) return 1;
+            foreach (var a in aliases)
+                if (a.StartsWith(q, StringComparison.Ordinal) || a.Contains(" " + q, StringComparison.Ordinal)) return 1;
+            if (search.Contains(q, StringComparison.Ordinal)) return 2;
+            if (q.Length >= 2 && words.Length > 1 && string.Concat(words.Select(w => w[0])).StartsWith(q, StringComparison.Ordinal)) return 3;
+            if (q.Length >= 3)
+                foreach (var a in aliases)
+                    if (a.Contains(q, StringComparison.Ordinal)) return 4;
+            return -1;
+        }
+
+        /// <summary>
+        /// Pesquisa nos apps pelo nome e pelos outros nomes (<see cref="AppEntry.Aliases"/>), na ordem de <see cref="Rank"/>.
         /// </summary>
         public static List<AppEntry> Find(IEnumerable<AppEntry> apps, string query, int max = 60)
         {
             string q = Normalize(query.Trim());
             if (q.Length == 0) return new List<AppEntry>();
-            int Rank(AppEntry e)
-            {
-                if (e.Search.StartsWith(q, StringComparison.Ordinal)) return 0;
-                var words = e.Search.Split(new[] { ' ', '-', '_', '.', '(', ')' }, StringSplitOptions.RemoveEmptyEntries);
-                if (words.Any(w => w.StartsWith(q, StringComparison.Ordinal))) return 1;
-                if (e.Search.Contains(q, StringComparison.Ordinal)) return 2;
-                if (q.Length >= 2 && string.Concat(words.Select(w => w[0])).StartsWith(q, StringComparison.Ordinal)) return 3;
-                return -1;
-            }
-            return apps.Select(e => (e, r: Rank(e))).Where(x => x.r >= 0)
+            return apps.Select(e => (e, r: Rank(e.Search, e.Aliases, q))).Where(x => x.r >= 0)
                 .OrderBy(x => x.r).ThenBy(x => x.e.Name.Length)
                 .Take(max).Select(x => x.e).ToList();
         }
