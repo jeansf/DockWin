@@ -55,10 +55,11 @@ namespace DockWin
                 PreviewSwitch.IsChecked = _settings.WindowPreview;
                 SetWhere(_settings.ClockWhere, ClockOff, ClockPrimary, ClockAll);
                 SetWhere(_settings.ControlsWhere, ControlsOff, ControlsPrimary, ControlsAll);
+                SetWhere(_settings.TaskMgrWhere, TaskMgrOff, TaskMgrPrimary, TaskMgrAll);
                 SetWhere(_settings.TrayWhere, TrayOff, TrayPrimary, TrayAll);
                 SetWhere(_settings.StartWhere, StartOff, StartPrimary, StartAll);
                 // "todas as telas" só existe com um Dock em cada tela
-                foreach (var all in new[] { ClockAll, ControlsAll, TrayAll, StartAll })
+                foreach (var all in new[] { ClockAll, ControlsAll, TaskMgrAll, TrayAll, StartAll })
                 {
                     all.IsEnabled = _settings.AllScreens;
                     all.Opacity = _settings.AllScreens ? 1 : 0.45;
@@ -130,6 +131,7 @@ namespace DockWin
                 s.WindowPreview = v(PreviewSwitch);
                 s.ClockWhere = Where(ClockOff, ClockPrimary, ClockAll);
                 s.ControlsWhere = Where(ControlsOff, ControlsPrimary, ControlsAll);
+                s.TaskMgrWhere = Where(TaskMgrOff, TaskMgrPrimary, TaskMgrAll);
                 s.TrayWhere = Where(TrayOff, TrayPrimary, TrayAll);
                 s.AllScreens = v(ScreensSwitch);
                 s.PerScreenApps = v(PerScreenSwitch);

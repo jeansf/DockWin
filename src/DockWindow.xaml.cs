@@ -559,9 +559,10 @@ namespace DockWin
             bool primary = IsPrimary;
             bool clock = Settings.On(_settings.ClockWhere, primary);
             bool controls = Settings.On(_settings.ControlsWhere, primary);
+            bool taskMgr = Settings.On(_settings.TaskMgrWhere, primary);
             // bandeja: só com a barra do Windows escondida e com a nossa bandeja ligada (senão ficaria uma ilha vazia)
             bool tray = Settings.On(_settings.TrayWhere, primary) && _settings.HideTaskbar && _app.TrayIcons != null;
-            bool want = !_demo && (clock || controls || tray) && !_closingForGood && !_app.IsQuitting;
+            bool want = !_demo && (clock || controls || taskMgr || tray) && !_closingForGood && !_app.IsQuitting;
             if (!want)
             {
                 _status?.CloseForGood();
@@ -596,7 +597,7 @@ namespace DockWin
                     return;
                 }
             }
-            _status.SetParts(clock, controls, tray);
+            _status.SetParts(clock, controls, taskMgr, tray);
             _status.Place(_monitor, bottomPx, _scale, ShelfH, Shelf.CornerRadius.TopLeft, BottomGap);
             _status.SetVisible(!_hiddenForFullscreen && !_hiddenEmpty);
         }
@@ -1447,6 +1448,7 @@ namespace DockWin
             menu.Items.Add(Check("Prévia das janelas", _settings.WindowPreview, v => _app.ChangeSetting(s => s.WindowPreview = v)));
             menu.Items.Add(Check("Relógio", _settings.ClockWhere != IslandWhere.Hidden, v => _app.ChangeSetting(s => s.ClockWhere = v ? IslandWhere.Primary : IslandWhere.Hidden)));
             menu.Items.Add(Check("Rede e som", _settings.ControlsWhere != IslandWhere.Hidden, v => _app.ChangeSetting(s => s.ControlsWhere = v ? IslandWhere.Primary : IslandWhere.Hidden)));
+            menu.Items.Add(Check("Gerenciador de Tarefas", _settings.TaskMgrWhere != IslandWhere.Hidden, v => _app.ChangeSetting(s => s.TaskMgrWhere = v ? IslandWhere.Primary : IslandWhere.Hidden)));
             menu.Items.Add(new Separator());
             menu.Items.Add(Item("Preferências do Dock…", "", _app.ShowPreferences));
             menu.Items.Add(new Separator());

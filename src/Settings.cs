@@ -83,6 +83,8 @@ namespace DockWin
         [JsonPropertyName("ilhaControles")] public IslandWhere ControlsWhere { get; set; } = IslandWhere.Primary;
         /// <summary>Ícones da bandeja + "^" (só com a barra do Windows escondida: com ela visível, a bandeja é dela).</summary>
         [JsonPropertyName("ilhaBandeja")] public IslandWhere TrayWhere { get; set; } = IslandWhere.Primary;
+        /// <summary>Botão do Gerenciador de Tarefas, à esquerda de rede e som.</summary>
+        [JsonPropertyName("ilhaGerenciador")] public IslandWhere TaskMgrWhere { get; set; } = IslandWhere.Primary;
 
         /// <summary>Versões antigas: a ilha inteira ligada/desligada. Lido uma vez e convertido nas três opções acima.</summary>
         [JsonPropertyName("barraStatus"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -94,7 +96,7 @@ namespace DockWin
         /// <summary>A parte da ilha aparece no Dock desta tela?</summary>
         public static bool On(IslandWhere where, bool primary) => where == IslandWhere.All || where == IslandWhere.Primary && primary;
         /// <summary>Alguma parte da ilha aparece em alguma tela (a bandeja só conta com a barra do Windows escondida).</summary>
-        [JsonIgnore] public bool AnyIsland => ClockWhere != IslandWhere.Hidden || ControlsWhere != IslandWhere.Hidden || TrayWanted;
+        [JsonIgnore] public bool AnyIsland => ClockWhere != IslandWhere.Hidden || ControlsWhere != IslandWhere.Hidden || TaskMgrWhere != IslandWhere.Hidden || TrayWanted;
         [JsonIgnore] public bool TrayWanted => TrayWhere != IslandWhere.Hidden && HideTaskbar;
         /// <summary>
         /// Ícones da bandeja à mostra na ilha, na ordem (chave de <see cref="TrayHost.Key"/>); o resto fica no "^".
@@ -205,6 +207,7 @@ namespace DockWin
             if (!Enum.IsDefined(ClockWhere)) ClockWhere = IslandWhere.Primary;
             if (!Enum.IsDefined(ControlsWhere)) ControlsWhere = IslandWhere.Primary;
             if (!Enum.IsDefined(TrayWhere)) TrayWhere = IslandWhere.Primary;
+            if (!Enum.IsDefined(TaskMgrWhere)) TaskMgrWhere = IslandWhere.Primary;
             if (LegacyShowStart != null || LegacyStartAll != null)
                 StartWhere = LegacyShowStart == false ? IslandWhere.Hidden : LegacyStartAll == true ? IslandWhere.All : IslandWhere.Primary;
             LegacyShowStart = LegacyStartAll = null;

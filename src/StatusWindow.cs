@@ -127,7 +127,7 @@ namespace DockWin
         readonly Grid _root = new();
         readonly Border _shelf;
         readonly StackPanel _row = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        readonly Border _quickSeg, _clockSeg, _chevronSeg;
+        readonly Border _quickSeg, _clockSeg, _chevronSeg, _taskSeg;
         readonly StackPanel _trayPanel = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         readonly TextBlock _chevronGlyph;
         TrayHost? _trayHost;
@@ -135,9 +135,9 @@ namespace DockWin
         /// <summary>A fila de ícones da ilha, para arrastar (<see cref="TrayDrag"/>).</summary>
         readonly TrayDrag.Target _dropTarget;
         double _segH = 40;
-        readonly TextBlock _netGlyph, _volGlyph, _timeText, _dateText;
+        readonly TextBlock _netGlyph, _volGlyph, _taskGlyph, _timeText, _dateText;
         /// <summary>Partes à mostra nesta tela (o Dock decide pelas opções: ver <see cref="SetParts"/>).</summary>
-        bool _showClock = true, _showControls = true, _showTray = true;
+        bool _showClock = true, _showControls = true, _showTray = true, _showTaskMgr = true;
         readonly TranslateTransform _slide = new();
         readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
 
@@ -201,6 +201,11 @@ namespace DockWin
             _quickSeg.ToolTip = "";
             _quickSeg.ToolTipOpening += (_, _) => _quickSeg.ToolTip = QuickTip();
 
+            // Gerenciador de Tarefas (à esquerda de rede e som)
+            _taskGlyph = Ui.Glyph("\uE9D9", 16);
+            _taskSeg = Segment(_taskGlyph, OpenTaskManager);
+            _taskSeg.ToolTip = "Gerenciador de Tarefas";
+
             // relógio
             _timeText = Ui.Text("", 15, Ui.White, FontWeights.Medium);
             _timeText.HorizontalAlignment = HorizontalAlignment.Right;
@@ -229,6 +234,7 @@ namespace DockWin
                 OpenOverflow = () => { if (_overflow == null) ToggleOverflow(choosing: false, activate: false); },
                 EmptyWidth = 40,
             };
+            _row.Children.Add(_taskSeg);
             _row.Children.Add(_quickSeg);
             _row.Children.Add(_clockSeg);
 
@@ -393,11 +399,11 @@ namespace DockWin
                 _timeText.FontSize = t;
                 _dateText.FontSize = Math.Max(11, t * 0.78);
                 double g = Math.Clamp(shelfH * 0.28, 16, 20);
-                _netGlyph.FontSize = _volGlyph.FontSize = g;
+                _netGlyph.FontSize = _volGlyph.FontSize = _taskGlyph.FontSize = g;
                 double pad = Math.Clamp(shelfH * 0.09, 4, 8);
                 _shelf.Padding = new Thickness(pad, 0, pad, 0);
                 _segH = Math.Max(30, shelfH - 2 * pad - 2);
-                foreach (var seg in new[] { _quickSeg, _clockSeg, _chevronSeg })
+                foreach (var seg in new[] { _quickSeg, _clockSeg, _chevronSeg, _taskSeg })
                 {
                     seg.Height = _segH;
                     seg.Padding = new Thickness(Math.Clamp(shelfH * 0.15, 8, 12), 0, Math.Clamp(shelfH * 0.15, 8, 12), 0);
@@ -515,17 +521,19 @@ namespace DockWin
         }
 
         /// <summary>
-        /// Quais partes aparecem nesta tela: relógio, rede e som (central de controle), ícones da bandeja.
-        /// Chamado pelo Dock a cada posicionamento; só refaz o que mudou.
+        /// Quais partes aparecem nesta tela: relógio, rede e som (central de controle), Gerenciador de Tarefas,
+        /// ícones da bandeja. Chamado pelo Dock a cada posicionamento; só refaz o que mudou.
         /// </summary>
-        public void SetParts(bool clock, bool controls, bool tray)
+        public void SetParts(bool clock, bool controls, bool taskMgr, bool tray)
         {
-            if (clock == _showClock && controls == _showControls && tray == _showTray) return;
+            if (clock == _showClock && controls == _showControls && taskMgr == _showTaskMgr && tray == _showTray) return;
             _showClock = clock;
             _showControls = controls;
+            _showTaskMgr = taskMgr;
             _showTray = tray;
             _clockSeg.Visibility = clock ? Visibility.Visible : Visibility.Collapsed;
             _quickSeg.Visibility = controls ? Visibility.Visible : Visibility.Collapsed;
+            _taskSeg.Visibility = taskMgr ? Visibility.Visible : Visibility.Collapsed;
             if (!clock) _calendar?.Close();
             if (!controls) _center?.Close();
             if (!tray) _overflow?.Close();
@@ -628,6 +636,17 @@ namespace DockWin
             seg.Background = Ui.Pressed;
         }
 
+        /// <summary>
+        /// Abre o Gerenciador de Tarefas (já aberto, o Windows traz o dele para a frente). Pelo shell: o taskmgr pede
+        /// elevação no manifesto ("highestAvailable") e o CreateProcess direto falharia.
+        /// </summary>
+        void OpenTaskManager()
+        {
+            CloseFlyouts();
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("taskmgr.exe") { UseShellExecute = true }); }
+            catch (Exception ex) { Log.Info("Gerenciador de Tarefas: " + ex.Message); }
+        }
+
         void CloseFlyouts()
         {
             _center?.Close();
@@ -656,6 +675,7 @@ namespace DockWin
             menu.Items.Add(Item("Preferências do Dock…", _app.ShowPreferences));
             if (_showClock) menu.Items.Add(Item("Ocultar o relógio", () => _app.ChangeSetting(s => s.ClockWhere = IslandWhere.Hidden)));
             if (_showControls) menu.Items.Add(Item("Ocultar rede e som", () => _app.ChangeSetting(s => s.ControlsWhere = IslandWhere.Hidden)));
+            if (_showTaskMgr) menu.Items.Add(Item("Ocultar o Gerenciador de Tarefas", () => _app.ChangeSetting(s => s.TaskMgrWhere = IslandWhere.Hidden)));
             if (_trayHost != null && _showTray) menu.Items.Add(Item("Ocultar os ícones da bandeja", () => _app.ChangeSetting(s => s.TrayWhere = IslandWhere.Hidden)));
             menu.PlacementTarget = _shelf;
             menu.Placement = PlacementMode.MousePoint;

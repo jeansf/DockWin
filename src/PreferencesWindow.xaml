@@ -182,6 +182,20 @@
                                 </StackPanel>
                             </Grid>
                             <Border Style="{StaticResource RowLine}" />
+                            <Grid Style="{StaticResource Row}">
+                                <StackPanel>
+                                    <TextBlock Text="Gerenciador de Tarefas" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Botão à esquerda de rede e som que abre o Gerenciador de Tarefas do Windows." Style="{StaticResource RowDesc}" />
+                                    <Border Style="{StaticResource SegmentBox}" HorizontalAlignment="Left" Margin="0,8,0,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="TaskMgrOff" GroupName="IslandTaskMgr" Content="Oculto" Style="{StaticResource Segment}" Click="Option_Click" />
+                                            <RadioButton x:Name="TaskMgrPrimary" GroupName="IslandTaskMgr" Content="Tela principal" Style="{StaticResource Segment}" Click="Option_Click" />
+                                            <RadioButton x:Name="TaskMgrAll" GroupName="IslandTaskMgr" Content="Todas as telas" Style="{StaticResource Segment}" Click="Option_Click" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
+                            <Border Style="{StaticResource RowLine}" />
                             <Grid x:Name="TrayRow" Style="{StaticResource Row}">
                                 <StackPanel>
                                     <TextBlock Text="Ícones da bandeja" Style="{StaticResource RowTitle}" />

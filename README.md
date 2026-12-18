@@ -22,7 +22,7 @@ Dock elegante estilo macOS para o Windows 10/11. Fica no pé da tela com os seus
 
 ## Relógio e controles
 
-No canto direito da tela, na altura do Dock, fica uma ilha com o relógio, a rede e o volume (e os ícones da bandeja, mais abaixo). Ela some junto com o Dock (tela cheia, ocultar automaticamente). Cada parte pode ficar oculta, só na tela principal ou em todas as telas: veja as [Preferências](#preferências).
+No canto direito da tela, na altura do Dock, fica uma ilha com o relógio, a rede e o volume, o botão do Gerenciador de Tarefas (e os ícones da bandeja, mais abaixo). Ela some junto com o Dock (tela cheia, ocultar automaticamente). Cada parte pode ficar oculta, só na tela principal ou em todas as telas: veja as [Preferências](#preferências).
 
 | Central de controle | Calendário |
 |---|---|
@@ -36,8 +36,9 @@ No canto direito da tela, na altura do Dock, fica uma ilha com o relógio, a red
   - **Volume** com mudo e troca da saída de som (clique no nome do dispositivo).
   - **Tocando agora**, com capa, voltar, tocar/pausar e avançar. Funciona com Spotify, navegadores e outros players.
 - A **roda do mouse** em cima do volume aumenta e diminui o som.
+- O botão do **Gerenciador de Tarefas**, à esquerda da rede e do volume, abre o Gerenciador de Tarefas do Windows.
 - O **relógio** abre o calendário do mês. As setas ou a roda do mouse trocam de mês; clicar no nome do mês volta para hoje.
-- O botão direito na ilha tem atalhos para as Configurações e para ocultar o relógio, a rede e som ou os ícones da bandeja.
+- O botão direito na ilha tem atalhos para as Configurações e para ocultar o relógio, a rede e som, o Gerenciador de Tarefas ou os ícones da bandeja.
 
 ### Ícones da bandeja
 
@@ -64,7 +65,7 @@ Clique no ícone da bandeja ou botão direito num espaço vazio do Dock › **Pr
 | Animar ao abrir apps | O ícone pula enquanto o app abre. |
 | Apps abertos / Lixeira | O que aparece no Dock. Pastas e arquivos: solte no Dock (e arraste para fora para tirar). |
 | Prévia das janelas | Miniaturas ao vivo ao parar o mouse num app aberto. |
-| Relógio / Rede e som / Ícones da bandeja | As três partes da ilha no canto direito, cada uma **Oculto**, **Tela principal** ou **Todas as telas** (esta, com "Um Dock em cada tela"). Rede e som abre a central de controle. Os ícones da bandeja só com a barra do Windows escondida (com ela à mostra, os ícones ficam nela). |
+| Relógio / Rede e som / Gerenciador de Tarefas / Ícones da bandeja | As partes da ilha no canto direito, cada uma **Oculto**, **Tela principal** ou **Todas as telas** (esta, com "Um Dock em cada tela"). Rede e som abre a central de controle. Os ícones da bandeja só com a barra do Windows escondida (com ela à mostra, os ícones ficam nela). |
 | Fixados na barra do Windows | O que você fixar na barra de tarefas do Windows ("Fixar na barra de tarefas") aparece no Dock, e sai quando desafixado lá. Tirou do Dock? Não volta enquanto continuar fixado no Windows. |
 | Botão Iniciar | Oculto, só no Dock da tela principal ou em todas as telas (com "Um Dock em cada tela"); abre o Iniciar do DockWin na tela do clique. |
 | Tecla Windows abre este Iniciar | A tecla Windows sozinha abre o Iniciar do DockWin (ligado por padrão). Desligado, abre o do Windows. |
