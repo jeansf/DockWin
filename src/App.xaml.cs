@@ -284,7 +284,7 @@ namespace DockWin
                 right = (int)Math.Round(b.Left + b.Width / 2.0 + LauncherWindow.PanelWidth * scale / 2);
                 bottom = (int)Math.Round(b.Bottom - 24 * scale);
             }
-            var w = new LauncherWindow();
+            var w = new LauncherWindow(_settings.ShowRecentApps);
             var owner = dock;
             w.Closed += (_, _) =>
             {

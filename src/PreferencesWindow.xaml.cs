@@ -75,6 +75,8 @@ namespace DockWin
                 PerScreenRow.IsEnabled = _settings.AllScreens; // só faz sentido com um Dock em cada tela
                 PerScreenRow.Opacity = _settings.AllScreens ? 1 : 0.45;
                 WinKeySwitch.IsChecked = _settings.WinKeyOpensLauncher;
+                RecentSwitch.IsChecked = _settings.ShowRecentApps;
+                MediaSwitch.IsChecked = _settings.ShowMediaPlayer;
                 TrashSwitch.IsChecked = _settings.ShowTrash;
                 AutoHideSwitch.IsChecked = _settings.AutoHide;
                 OnlyMaxSwitch.IsChecked = _settings.AutoHideOnlyMaximized;
@@ -137,6 +139,8 @@ namespace DockWin
                 s.PerScreenApps = v(PerScreenSwitch);
                 s.StartWhere = Where(StartOff, StartPrimary, StartAll);
                 s.WinKeyOpensLauncher = v(WinKeySwitch);
+                s.ShowRecentApps = v(RecentSwitch);
+                s.ShowMediaPlayer = v(MediaSwitch);
                 s.ShowTrash = v(TrashSwitch);
                 s.AutoHide = v(AutoHideSwitch);
                 s.AutoHideOnlyMaximized = v(OnlyMaxSwitch);

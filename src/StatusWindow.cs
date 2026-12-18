@@ -121,6 +121,7 @@ namespace DockWin
 
         readonly App _app;
         readonly Settings _settings;
+        internal Settings Settings => _settings;
         internal VolumeControl? Volume { get; }
         internal MediaControl Media { get; }
 
@@ -680,7 +681,13 @@ namespace DockWin
             menu.Items.Add(new Separator());
             // Gerenciador de Tarefas, rede e som, relógio (como na ilha) e, por último, os ícones da bandeja
             if (_showTaskMgr) menu.Items.Add(Item("Ocultar o Gerenciador de Tarefas", () => _app.ChangeSetting(s => s.TaskMgrWhere = IslandWhere.Hidden)));
-            if (_showControls) menu.Items.Add(Item("Ocultar rede e som", () => _app.ChangeSetting(s => s.ControlsWhere = IslandWhere.Hidden)));
+            if (_showControls)
+            {
+                menu.Items.Add(Item("Ocultar rede e som", () => _app.ChangeSetting(s => s.ControlsWhere = IslandWhere.Hidden)));
+                var media = new MenuItem { Header = "Música na central de rede e som", IsCheckable = true, IsChecked = _settings.ShowMediaPlayer };
+                media.Click += (_, _) => _app.ChangeSetting(s => s.ShowMediaPlayer = media.IsChecked);
+                menu.Items.Add(media);
+            }
             if (_showClock) menu.Items.Add(Item("Ocultar o relógio", () => _app.ChangeSetting(s => s.ClockWhere = IslandWhere.Hidden)));
             if (_trayHost != null && _showTray) menu.Items.Add(Item("Ocultar os ícones da bandeja", () => _app.ChangeSetting(s => s.TrayWhere = IslandWhere.Hidden)));
             menu.PlacementTarget = _shelf;

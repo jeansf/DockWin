@@ -35,6 +35,8 @@ namespace DockWin
         public ImageSource? Icon { get; set; }
         /// <summary>Fixado no Iniciar do Windows (o menu de contexto dele tem "Desafixar de Iniciar").</summary>
         public bool StartPinned { get; set; }
+        /// <summary>Quando foi instalado (<see cref="DateTime.MinValue"/> = não se sabe). Ver <see cref="AppCatalog.Recent"/>.</summary>
+        public DateTime Added { get; set; }
     }
 
     /// <summary>
@@ -90,6 +92,7 @@ namespace DockWin
             dynamic folder = shell.NameSpace("shell:AppsFolder");
             var list = new List<AppEntry>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var shortcuts = StartMenuShortcuts();
             foreach (dynamic item in folder.Items())
             {
                 string name = (string)item.Name ?? "";
@@ -100,11 +103,112 @@ namespace DockWin
                 if (!seen.Add(name + "|" + id)) continue;
                 var e = new AppEntry(name, id) { StartPinned = HasVerb(item, UnpinVerbs) };
                 lock (IconLock) if (Icons.TryGetValue(id, out var icon)) e.Icon = icon;
+                string linkTarget = LinkTarget(item);
+                e.Added = InstallDate(id, linkTarget, shortcuts);
                 list.Add(e);
             }
+            MarkFirstSeen(list);
             var cmp = StringComparer.Create(new CultureInfo("pt-BR"), ignoreCase: true);
             list.Sort((a, b) => cmp.Compare(a.Name, b.Name));
             return list;
+        }
+
+        // ----- adicionados recentemente
+        //
+        // O Iniciar do Windows guarda a data de instalação só para ele. Aqui, cada app ganha uma data na primeira vez que
+        // o DockWin o vê, guardada em apps-vistos.json (fica fixa: atualizar o app não o torna "recente" de novo, nem
+        // quando o instalador recria o atalho ou a Loja troca o pacote). Essa data é a de criação do atalho do app no menu
+        // Iniciar, se houver (o instalador cria ao instalar); senão, a hora em que foi visto. Na primeira leitura de
+        // todas (sem o arquivo), quem não tem atalho entra sem data (já estava instalado: não é "recente").
+
+        public const int RecentDays = 14;
+        public const int RecentMax = 5;
+
+        /// <summary>Os instalados nos últimos <see cref="RecentDays"/> dias, do mais novo para o mais antigo.</summary>
+        public static List<AppEntry> Recent(IEnumerable<AppEntry> apps) =>
+            apps.Where(a => a.Added > DateTime.Now.AddDays(-RecentDays))
+                .OrderByDescending(a => a.Added)
+                .Take(RecentMax)
+                .ToList();
+
+        static string LinkTarget(dynamic item)
+        {
+            try { return (string?)item.ExtendedProperty("System.Link.TargetParsingPath") ?? ""; }
+            catch { return ""; }
+        }
+
+        /// <summary>Atalhos do menu Iniciar (do usuário e de todos): alvo e ID de app → quando o atalho foi criado.</summary>
+        static Dictionary<string, DateTime> StartMenuShortcuts()
+        {
+            var map = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+            foreach (var root in new[]
+                     {
+                         Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+                         Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),
+                     })
+            {
+                if (string.IsNullOrEmpty(root) || !System.IO.Directory.Exists(root)) continue;
+                IEnumerable<string> files;
+                try { files = System.IO.Directory.EnumerateFiles(root, "*.lnk", System.IO.SearchOption.AllDirectories).ToList(); }
+                catch (Exception ex) { Log.Info("Recentes: " + ex.Message); continue; }
+                foreach (string lnk in files)
+                {
+                    try
+                    {
+                        var when = System.IO.File.GetCreationTime(lnk);
+                        var (target, _, appId) = Shell.ReadShortcut(lnk);
+                        void Put(string key)
+                        {
+                            if (key.Length == 0) return;
+                            // o mesmo app em dois atalhos: vale o mais antigo (o outro pode ter vindo de uma atualização)
+                            if (!map.TryGetValue(key, out var old) || when < old) map[key] = when;
+                        }
+                        Put(target);
+                        Put(appId);
+                    }
+                    catch { }
+                }
+            }
+            return map;
+        }
+
+        /// <summary>Data de criação do atalho do app no menu Iniciar (MinValue sem atalho, como os apps da Loja).</summary>
+        static DateTime InstallDate(string id, string target, Dictionary<string, DateTime> shortcuts)
+        {
+            if (shortcuts.TryGetValue(id, out var d)) return d;
+            if (target.Length > 0 && shortcuts.TryGetValue(target, out d)) return d;
+            return DateTime.MinValue;
+        }
+
+        static string FirstSeenFile => System.IO.Path.Combine(Settings.Folder, "apps-vistos.json");
+
+        /// <summary>Fixa a data de cada app na primeira vez que ele aparece (guardada em apps-vistos.json).</summary>
+        static void MarkFirstSeen(List<AppEntry> list)
+        {
+            try
+            {
+                Dictionary<string, DateTime>? seen = null;
+                bool first = !System.IO.File.Exists(FirstSeenFile);
+                if (!first)
+                    seen = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, DateTime>>(System.IO.File.ReadAllText(FirstSeenFile));
+                seen ??= new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+                seen = new Dictionary<string, DateTime>(seen, StringComparer.OrdinalIgnoreCase);
+                bool changed = first;
+                foreach (var e in list)
+                {
+                    if (!seen.TryGetValue(e.Id, out var when))
+                    {
+                        // e.Added aqui = data do atalho (InstallDate); sem atalho: agora, ou "sem data" na primeira leitura
+                        when = e.Added != DateTime.MinValue ? e.Added : first ? DateTime.MinValue : DateTime.Now;
+                        seen[e.Id] = when;
+                        changed = true;
+                    }
+                    e.Added = when;
+                }
+                if (changed)
+                    System.IO.File.WriteAllText(FirstSeenFile, System.Text.Json.JsonSerializer.Serialize(seen));
+            }
+            catch (Exception ex) { Log.Info("Recentes (apps da Loja): " + ex.Message); }
         }
 
         // ----- fixados do Iniciar do Windows

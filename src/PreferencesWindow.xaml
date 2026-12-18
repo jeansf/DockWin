@@ -183,6 +183,18 @@
                             </Grid>
                             <Border Style="{StaticResource RowLine}" />
                             <Grid Style="{StaticResource Row}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Text="Música na central" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="A central de rede e som mostra o que está tocando agora, com capa e controles." Style="{StaticResource RowDesc}" />
+                                </StackPanel>
+                                <CheckBox x:Name="MediaSwitch" Grid.Column="1" Style="{StaticResource Switch}" Click="Option_Click" />
+                            </Grid>
+                            <Border Style="{StaticResource RowLine}" />
+                            <Grid Style="{StaticResource Row}">
                                 <StackPanel>
                                     <TextBlock Text="Gerenciador de Tarefas" Style="{StaticResource RowTitle}" />
                                     <TextBlock Text="Botão à esquerda de rede e som que abre o Gerenciador de Tarefas do Windows." Style="{StaticResource RowDesc}" />
@@ -234,6 +246,18 @@
                                     <TextBlock Text="A tecla Windows sozinha abre o Iniciar do DockWin na tela do mouse. Os atalhos (Win+E, Win+D…) continuam iguais. Desligado, abre o Iniciar do Windows." Style="{StaticResource RowDesc}" />
                                 </StackPanel>
                                 <CheckBox x:Name="WinKeySwitch" Grid.Column="1" Style="{StaticResource Switch}" Click="Option_Click" />
+                            </Grid>
+                            <Border Style="{StaticResource RowLine}" />
+                            <Grid Style="{StaticResource Row}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Text="Adicionados recentemente" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="No Iniciar do DockWin, os apps instalados nos últimos 14 dias aparecem entre os fixados e todos os apps, como no Iniciar do Windows." Style="{StaticResource RowDesc}" />
+                                </StackPanel>
+                                <CheckBox x:Name="RecentSwitch" Grid.Column="1" Style="{StaticResource Switch}" Click="Option_Click" />
                             </Grid>                            <Border Style="{StaticResource RowLine}" />
                             <Grid Style="{StaticResource Row}">
                                 <Grid.ColumnDefinitions>

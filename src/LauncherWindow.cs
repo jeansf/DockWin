@@ -30,16 +30,16 @@ namespace DockWin
 
         /// <summary>
         /// O vidro do NotchyWin (aparência "vidro" do painel dele): degradê escuro translúcido com a borda clara
-        /// (<see cref="Ui.Rim"/>). Sem desfoque (o Windows recusou o <see cref="EnableBlur"/>), o que fica atrás
-        /// atrapalharia a leitura: por isso este é bem opaco, igual ao do NotchyWin.
+        /// (<see cref="Ui.Rim"/>). Sem o acrílico (o Windows recusou), o que fica atrás atrapalharia a leitura: por isso
+        /// este é bem opaco, igual ao do NotchyWin.
         /// </summary>
         static readonly Brush Glass = MakeGlass(0xD2, 0xE2);
 
         /// <summary>
-        /// Com o desfoque do DWM atrás (<see cref="EnableBlur"/>): o mesmo degradê, bem mais transparente, para o
-        /// papel de parede e as janelas aparecerem embaçados através do painel.
+        /// Por cima do acrílico do Windows (<see cref="FlyoutWindow"/> com <c>acrylic</c>): o mesmo degradê, bem mais
+        /// transparente, para o papel de parede e as janelas aparecerem embaçados através do painel.
         /// </summary>
-        static readonly Brush BlurGlass = MakeGlass(0x8C, 0xA8);
+        static readonly Brush AcrylicGlass = MakeGlass(0x78, 0x98);
 
         static Brush MakeGlass(byte topAlpha, byte bottomAlpha)
         {
@@ -52,9 +52,6 @@ namespace DockWin
             return b;
         }
 
-        const double PanelRadius = 16;
-        bool _blur;
-
         readonly TextBox _search;
         readonly TextBlock _placeholder;
         readonly ScrollViewer _scroll;
@@ -66,9 +63,16 @@ namespace DockWin
         readonly List<(Border Row, Action Open)> _rows = new();
         int _sel = -1;
         IReadOnlyList<AppEntry> _apps = Array.Empty<AppEntry>();
+        readonly bool _showRecent;
 
-        public LauncherWindow() : base(PanelWidth)
+        /// <summary>Fixados: grade de colunas fixas, como no Iniciar do Windows 11.</summary>
+        const int PinColumns = 6;
+        const double PinIcon = 36;
+
+        /// <param name="showRecent">Seção "Adicionados recentemente" (opção <c>iniciarRecentes</c>).</param>
+        public LauncherWindow(bool showRecent = true) : base(PanelWidth, acrylic: true)
         {
+            _showRecent = showRecent;
             Title = "DockWin - Iniciar";
 
             // ----- pesquisa
@@ -148,9 +152,6 @@ namespace DockWin
 
             Panel.Background = Glass;
             Panel.Padding = new Thickness(14);
-            SourceInitialized += (_, _) => EnableBlur();
-            SizeChanged += (_, _) => ClipToPanel();
-            DpiChanged += (_, _) => ClipToPanel();
 
             var root = new StackPanel();
             root.Children.Add(searchBox);
@@ -208,86 +209,15 @@ namespace DockWin
 
         // ================================================================== vidro
 
-        [StructLayout(LayoutKind.Sequential)]
-        struct AccentPolicy
-        {
-            public int AccentState;
-            public int AccentFlags;
-            public uint GradientColor;
-            public int AnimationId;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        struct WindowCompositionAttributeData
-        {
-            public int Attribute;
-            public IntPtr Data;
-            public int SizeOfData;
-        }
-
-        const int WCA_ACCENT_POLICY = 19;
-        const int ACCENT_ENABLE_BLURBEHIND = 3;
-
-        [DllImport("user32.dll")] static extern bool SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
-        [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int w, int h);
-        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
-        [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr hwnd, IntPtr rgn, bool redraw);
-
-        /// <summary>
-        /// Desfoque de verdade atrás do painel (o "vidro" fosco): <c>SetWindowCompositionAttribute</c> com
-        /// <c>ACCENT_ENABLE_BLURBEHIND</c>, que vale também em janela em camadas (o acrílico do
-        /// <c>DWMWA_SYSTEMBACKDROP_TYPE</c>, não). O desfoque cobre a janela inteira (com a margem da sombra, virava uma
-        /// moldura embaçada em volta do painel), então a janela perde a sombra e a margem (<c>RemoveShadow</c>), fica do
-        /// tamanho do painel e é recortada no arredondado dele (<see cref="ClipToPanel"/>).
-        /// </summary>
-        void EnableBlur()
-        {
-            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-            if (hwnd == IntPtr.Zero) return;
-            var accent = new AccentPolicy { AccentState = ACCENT_ENABLE_BLURBEHIND };
-            int size = Marshal.SizeOf(accent);
-            IntPtr ptr = Marshal.AllocHGlobal(size);
-            try
-            {
-                Marshal.StructureToPtr(accent, ptr, false);
-                var data = new WindowCompositionAttributeData { Attribute = WCA_ACCENT_POLICY, Data = ptr, SizeOfData = size };
-                _blur = SetWindowCompositionAttribute(hwnd, ref data);
-            }
-            catch (Exception ex)
-            {
-                Log.Error(ex);
-                _blur = false;
-            }
-            finally { Marshal.FreeHGlobal(ptr); }
-            if (!_blur)
-            {
-                Log.Info("Iniciar: o Windows recusou o desfoque; vidro sem desfoque.");
-                return;
-            }
-            Panel.Background = BlurGlass;
-            RemoveShadow(); // senão o desfoque cobre também a margem da sombra: uma moldura embaçada em volta do painel
-            ClipToPanel();
-        }
-
-        /// <summary>Recorta a janela no retângulo arredondado do painel (em pixels da janela).</summary>
-        void ClipToPanel()
-        {
-            if (!_blur) return;
-            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-            if (hwnd == IntPtr.Zero || ActualWidth <= 0 || ActualHeight <= 0) return;
-            double k = VisualTreeHelper.GetDpi(this).DpiScaleX;
-            int w = (int)Math.Round(ActualWidth * k), h = (int)Math.Round(ActualHeight * k);
-            int d = (int)Math.Round(2 * PanelRadius * k);
-            IntPtr rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d);
-            if (rgn == IntPtr.Zero) return;
-            if (SetWindowRgn(hwnd, rgn, true) == 0) DeleteObject(rgn); // deu certo: o Windows fica dono da região
-        }
+        /// <summary>Com o acrílico do Windows atrás, o degradê bem mais transparente; sem ele, o opaco do NotchyWin.</summary>
+        protected override void AcrylicApplied(bool ok) => Panel.Background = ok ? AcrylicGlass : Glass;
 
         async void LoadApps()
         {
             var list = await AppCatalog.LoadAsync(TimeSpan.FromSeconds(5)); // fixou algo pelo Windows: aparece já
             if (_cts.IsCancellationRequested) return;
-            bool changed = list.Count != _apps.Count || !list.Select(a => a.Id + a.StartPinned).SequenceEqual(_apps.Select(a => a.Id + a.StartPinned));
+            static string Sig(AppEntry a) => a.Id + a.StartPinned + a.Added.Ticks;
+            bool changed = list.Count != _apps.Count || !list.Select(Sig).SequenceEqual(_apps.Select(Sig));
             _apps = list;
             if (changed) Fill();
         }
@@ -332,15 +262,26 @@ namespace DockWin
                 if (pins.Count > 0)
                 {
                     _body.Children.Add(Header("Fixados", top: 0));
-                    var wrap = new WrapPanel();
+                    // colunas iguais: os ícones ficam alinhados em linhas e colunas, com o mesmo espaço entre eles
+                    var grid = new UniformGrid { Columns = PinColumns, Margin = new Thickness(0, 0, 0, 2) };
                     foreach (var p in pins)
                     {
-                        wrap.Children.Add(PinTile(p));
+                        grid.Children.Add(PinTile(p));
                         shown.Add(p);
                     }
-                    _body.Children.Add(wrap);
+                    _body.Children.Add(grid);
                 }
-                _body.Children.Add(Header("Todos os apps", top: pins.Count > 0 ? 14 : 0));
+                var recent = _showRecent ? AppCatalog.Recent(_apps) : new List<AppEntry>();
+                if (recent.Count > 0)
+                {
+                    _body.Children.Add(Header("Adicionados recentemente", top: pins.Count > 0 ? 14 : 0));
+                    foreach (var a in recent)
+                    {
+                        _body.Children.Add(AppRow(a, RecentText(a.Added)));
+                        shown.Add(a);
+                    }
+                }
+                _body.Children.Add(Header("Todos os apps", top: pins.Count > 0 || recent.Count > 0 ? 14 : 0));
                 if (_apps.Count == 0)
                 {
                     var wait = Ui.Text("Carregando os apps…", 13, Ui.Gray);
@@ -384,15 +325,29 @@ namespace DockWin
             return t;
         }
 
-        Border AppRow(AppEntry a)
+        /// <summary>"Hoje", "Ontem", "Há 3 dias"… (embaixo do nome, em "Adicionados recentemente").</summary>
+        static string RecentText(DateTime when)
+        {
+            int days = (DateTime.Today - when.Date).Days;
+            return days <= 0 ? "Hoje" : days == 1 ? "Ontem" : "Há " + days + " dias";
+        }
+
+        /// <param name="detail">Segunda linha, menor e cinza (null = só o nome).</param>
+        Border AppRow(AppEntry a, string? detail = null)
         {
             var img = new Image { Width = 28, Height = 28, Source = a.Icon, Margin = new Thickness(0, 0, 12, 0) };
             RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
             AddImage(a, img);
-            var name = Ui.Text(a.Name, 13);
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             row.Children.Add(img);
-            row.Children.Add(name);
+            if (detail == null) row.Children.Add(Ui.Text(a.Name, 13));
+            else
+            {
+                var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                text.Children.Add(Ui.Text(a.Name, 13));
+                text.Children.Add(Ui.Text(detail, 11, Ui.Gray));
+                row.Children.Add(text);
+            }
             void Open() => OpenAndClose(a.Target, "", a.Name);
             var b = Ui.Button(row, Open, radius: 8, padding: new Thickness(10, 6, 10, 6));
             b.ToolTip = null;
@@ -438,17 +393,24 @@ namespace DockWin
 
         Border PinTile(AppEntry p)
         {
-            var img = new Image { Width = 40, Height = 40, Source = p.Icon, HorizontalAlignment = HorizontalAlignment.Center };
+            var img = new Image { Width = PinIcon, Height = PinIcon, Source = p.Icon, HorizontalAlignment = HorizontalAlignment.Center };
             RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
             AddImage(p, img);
+            // nome em no máximo 2 linhas (com reticências), na mesma altura em todos: os ícones ficam alinhados
             var name = Ui.Text(p.Name, 11.5);
-            name.HorizontalAlignment = HorizontalAlignment.Center;
+            name.HorizontalAlignment = HorizontalAlignment.Stretch;
             name.TextAlignment = TextAlignment.Center;
-            name.Margin = new Thickness(0, 6, 0, 0);
-            var stack = new StackPanel { Width = 76 };
+            name.TextWrapping = TextWrapping.WrapWithOverflow; // não quebra no meio da palavra ("Configuraçõe/s")
+            name.TextTrimming = TextTrimming.CharacterEllipsis;
+            name.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+            name.LineHeight = 15;
+            name.Height = 30;
+            name.Margin = new Thickness(0, 7, 0, 0);
+            var stack = new StackPanel();
             stack.Children.Add(img);
             stack.Children.Add(name);
-            var b = Ui.Button(stack, () => OpenAndClose(p.Target, "", p.Name), radius: 10, padding: new Thickness(4, 8, 4, 6));
+            var b = Ui.Button(stack, () => OpenAndClose(p.Target, "", p.Name), radius: 8, padding: new Thickness(4, 10, 4, 6));
+            b.Margin = new Thickness(2);
             b.ToolTip = p.Name;
             b.MouseRightButtonUp += (_, e) =>
             {

@@ -142,6 +142,10 @@ namespace DockWin
         public bool? LegacyStartAll { get; set; }
         /// <summary>Tecla Windows sozinha abre o Iniciar do DockWin (na tela do mouse) em vez do Iniciar do Windows.</summary>
         [JsonPropertyName("teclaWindowsIniciar")] public bool WinKeyOpensLauncher { get; set; } = true;
+        /// <summary>Iniciar do DockWin: seção "Adicionados recentemente" (apps instalados nos últimos dias), como no do Windows.</summary>
+        [JsonPropertyName("iniciarRecentes")] public bool ShowRecentApps { get; set; } = true;
+        /// <summary>Central de rede e som: mostra o "Tocando agora" (reprodutor de mídia).</summary>
+        [JsonPropertyName("centralMidia")] public bool ShowMediaPlayer { get; set; } = true;
         /// <summary>
         /// Versões antigas tinham um Downloads fixo. Agora é uma pasta fixada como qualquer outra: ao ler um config
         /// antigo com ele ligado, vira separador + pasta Downloads (dá para arrastar para fora). Não é mais gravado.

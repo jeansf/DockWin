@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -24,8 +25,11 @@ namespace DockWin
     internal abstract class FlyoutWindow : Window
     {
         const double Shadow = 22;
-        /// <summary>Margem em volta do painel (onde a sombra é desenhada); 0 depois de <see cref="RemoveShadow"/>.</summary>
-        double _pad = Shadow;
+        /// <summary>Raio dos cantos que o Windows 11 dá a uma janela com DWMWCP_ROUND.</summary>
+        protected const double AcrylicRadius = 8;
+        /// <summary>Margem em volta do painel (onde a sombra é desenhada); 0 na janela de acrílico.</summary>
+        readonly double _pad;
+        readonly bool _acrylic;
         protected readonly Border Panel;
         readonly TranslateTransform _enter = new();
         IntPtr _hwnd;
@@ -33,16 +37,24 @@ namespace DockWin
         double _scale = 1;
         bool _closing;
 
-        protected FlyoutWindow(double width)
+        /// <param name="acrylic">
+        /// true = janela comum (não em camadas) com o acrílico do DWM atrás, cantos arredondados e sombra do próprio
+        /// Windows 11 (como a <see cref="PreviewWindow"/>). Janela em camadas não tem o acrílico; com o
+        /// <c>ACCENT_ENABLE_BLURBEHIND</c> o desfoque cobre a janela inteira e, nem com <c>SetWindowRgn</c>, respeita os
+        /// cantos arredondados (ficavam cantos quadrados embaçados atrás do painel).
+        /// </param>
+        protected FlyoutWindow(double width, bool acrylic = false)
         {
+            _acrylic = acrylic;
+            _pad = acrylic ? 0 : Shadow;
             WindowStyle = WindowStyle.None;
-            AllowsTransparency = true;
+            AllowsTransparency = !acrylic;
             Background = Brushes.Transparent;
             ResizeMode = ResizeMode.NoResize;
             ShowInTaskbar = false;
             Topmost = true;
             SizeToContent = SizeToContent.Height;
-            Width = width + 2 * Shadow;
+            Width = width + 2 * _pad;
             Left = Top = -20000;
             FontFamily = Ui.TextFont;
             UseLayoutRounding = true;
@@ -50,15 +62,15 @@ namespace DockWin
 
             Panel = new Border
             {
-                Margin = new Thickness(Shadow),
-                CornerRadius = new CornerRadius(16),
+                Margin = new Thickness(_pad),
+                CornerRadius = new CornerRadius(acrylic ? AcrylicRadius : 16),
                 Background = Ui.Panel,
                 BorderBrush = Ui.Rim,
-                BorderThickness = new Thickness(1),
+                BorderThickness = new Thickness(acrylic ? 0 : 1), // no acrílico, a borda é a do Windows
                 Padding = new Thickness(12),
                 Opacity = 0,
                 RenderTransform = _enter,
-                Effect = new DropShadowEffect { BlurRadius = 30, ShadowDepth = 6, Direction = 270, Opacity = 0.5 },
+                Effect = acrylic ? null : new DropShadowEffect { BlurRadius = 30, ShadowDepth = 6, Direction = 270, Opacity = 0.5 },
             };
             Content = Panel;
 
@@ -67,6 +79,7 @@ namespace DockWin
                 _hwnd = new WindowInteropHelper(this).Handle;
                 Native.MakeToolWindow(_hwnd, noActivate: false);
                 PreviewWindow.ExcludeFromPeek(_hwnd);
+                if (_acrylic) ApplyAcrylic();
             };
             SizeChanged += (_, _) => Place();
             Deactivated += (_, _) =>
@@ -110,26 +123,45 @@ namespace DockWin
 
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             Panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(130)));
-            // sem margem, o painel descendo sairia da janela (e deixaria uma faixa vazia em cima)
-            if (_pad > 0) _enter.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
+            // no acrílico o fundo é a janela: o conteúdo descendo sairia dela (e deixaria uma faixa vazia em cima)
+            if (!_acrylic) _enter.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
         }
 
         /// <summary>Muda a largura do painel (o canto de baixo à direita fica parado).</summary>
         protected void SetPanelWidth(double width) => Width = width + 2 * _pad;
 
+        [StructLayout(LayoutKind.Sequential)] struct MARGINS { public int Left, Right, Top, Bottom; }
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+        [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS m);
+
         /// <summary>
-        /// Tira a sombra e a margem dela: a janela passa a ter exatamente o tamanho do painel (para um efeito que cobre a
-        /// janela inteira, como o desfoque do DWM do Iniciar, não aparecer como moldura em volta do painel).
+        /// Acrílico do Windows 11 atrás da janela inteira (quadro estendido + <c>DWMWA_SYSTEMBACKDROP_TYPE</c>), tema
+        /// escuro e cantos arredondados pelo DWM. Avisa o resultado em <see cref="AcrylicApplied"/>.
         /// </summary>
-        protected void RemoveShadow()
+        void ApplyAcrylic()
         {
-            if (_pad == 0) return;
-            double panel = Width - 2 * _pad;
-            _pad = 0;
-            Panel.Margin = new Thickness(0);
-            Panel.Effect = null;
-            Width = panel;
+            try
+            {
+                var src = HwndSource.FromHwnd(_hwnd);
+                if (src?.CompositionTarget != null) src.CompositionTarget.BackgroundColor = Colors.Transparent;
+                var m = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+                DwmExtendFrameIntoClientArea(_hwnd, ref m);
+                int Set(int attr, int value) => DwmSetWindowAttribute(_hwnd, attr, ref value, sizeof(int));
+                Set(20, 1); // DWMWA_USE_IMMERSIVE_DARK_MODE
+                Set(33, 2); // DWMWA_WINDOW_CORNER_PREFERENCE = arredondado
+                int hr = Set(38, 3); // DWMWA_SYSTEMBACKDROP_TYPE = acrílico (janela transitória)
+                AcrylicApplied(hr == 0);
+                if (hr != 0) Log.Info($"Painel: o Windows recusou o acrílico (0x{hr:X8})");
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex);
+                AcrylicApplied(false);
+            }
         }
+
+        /// <summary>Resultado do acrílico (true = o Windows aceitou): a janela escolhe o fundo do painel.</summary>
+        protected virtual void AcrylicApplied(bool ok) { }
 
         /// <summary>Pega o foco (e passa a fechar quando perdê-lo).</summary>
         public void ActivateNow()
@@ -636,8 +668,10 @@ namespace DockWin
 
         void UpdateMedia()
         {
-            _mediaCard.Visibility = _media.HasSession ? Visibility.Visible : Visibility.Collapsed;
-            if (!_media.HasSession) return;
+            // "Música na central" desligado nas Preferências (ou no menu da ilha): sem o cartão
+            bool show = _media.HasSession && _status.Settings.ShowMediaPlayer;
+            _mediaCard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (!show) return;
             _mediaTitle.Text = _media.Title;
             _mediaSub.Text = string.Join(" · ", new[] { _media.Artist, _media.Source }.Where(s => !string.IsNullOrWhiteSpace(s)));
             _playGlyph.Text = _media.Playing ? "" : "";
