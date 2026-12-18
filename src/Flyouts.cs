@@ -23,7 +23,9 @@ namespace DockWin
     /// </summary>
     internal abstract class FlyoutWindow : Window
     {
-        protected const double Shadow = 22;
+        const double Shadow = 22;
+        /// <summary>Margem em volta do painel (onde a sombra é desenhada); 0 depois de <see cref="RemoveShadow"/>.</summary>
+        double _pad = Shadow;
         protected readonly Border Panel;
         readonly TranslateTransform _enter = new();
         IntPtr _hwnd;
@@ -108,11 +110,26 @@ namespace DockWin
 
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             Panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(130)));
-            _enter.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
+            // sem margem, o painel descendo sairia da janela (e deixaria uma faixa vazia em cima)
+            if (_pad > 0) _enter.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
         }
 
         /// <summary>Muda a largura do painel (o canto de baixo à direita fica parado).</summary>
-        protected void SetPanelWidth(double width) => Width = width + 2 * Shadow;
+        protected void SetPanelWidth(double width) => Width = width + 2 * _pad;
+
+        /// <summary>
+        /// Tira a sombra e a margem dela: a janela passa a ter exatamente o tamanho do painel (para um efeito que cobre a
+        /// janela inteira, como o desfoque do DWM do Iniciar, não aparecer como moldura em volta do painel).
+        /// </summary>
+        protected void RemoveShadow()
+        {
+            if (_pad == 0) return;
+            double panel = Width - 2 * _pad;
+            _pad = 0;
+            Panel.Margin = new Thickness(0);
+            Panel.Effect = null;
+            Width = panel;
+        }
 
         /// <summary>Pega o foco (e passa a fechar quando perdê-lo).</summary>
         public void ActivateNow()
@@ -125,7 +142,7 @@ namespace DockWin
         {
             if (_hwnd == IntPtr.Zero || _rightPx == 0) return;
             int w = (int)Math.Ceiling(ActualWidth * _scale), h = (int)Math.Ceiling(ActualHeight * _scale);
-            int s = (int)Math.Round(Shadow * _scale);
+            int s = (int)Math.Round(_pad * _scale);
             // menu de um app da bandeja aberto (no "^"): não passa por cima dele ao mudar de tamanho
             uint keepZ = IsVisible && TrayHost.MenuOpen ? Native.SWP_NOZORDER : 0;
             Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, _rightPx + s - w, _bottomPx + s - h, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | keepZ);

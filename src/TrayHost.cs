@@ -54,6 +54,44 @@ namespace DockWin
             _shell.NotificationArea.Initialize();
             foreach (var i in _shell.NotificationArea.TrayIcons) Watch(i);
             Reconcile();
+            _ownerCheck.Tick += (_, _) => CheckOwner();
+            _ownerCheck.Start();
+            CheckOwner();
+        }
+
+        // ------------------------------------------------------------------ quem recebe os ícones
+
+        readonly DispatcherTimer _ownerCheck = new() { Interval = TimeSpan.FromSeconds(5) };
+        bool _lostLogged;
+
+        [DllImport("user32.dll")] static extern bool GetWindowBand(IntPtr hwnd, out uint band);
+
+        /// <summary>
+        /// Os apps mandam os ícones para a primeira "Shell_TrayWnd" que o <c>FindWindow</c> acha. A nossa é TOPMOST
+        /// (o ManagedShell reafirma), mas uma janela numa faixa de z mais alta ganha mesmo assim: visto no Windows
+        /// 26300, a barra do Explorer na faixa 6 (a do Iniciar do Windows) e a nossa na 1, e nenhum ícone chegava.
+        /// Não há como baixar a faixa de outra janela: aqui só fica no log, para saber quando acontece.
+        /// </summary>
+        void CheckOwner()
+        {
+            if (_disposed) return;
+            try
+            {
+                IntPtr first = Native.FindWindow("Shell_TrayWnd", null);
+                Native.GetWindowThreadProcessId(first, out uint pid);
+                bool ours = pid == (uint)Environment.ProcessId;
+                if (ours)
+                {
+                    if (_lostLogged) Log.Info("Bandeja: os ícones voltaram a vir para o DockWin");
+                    _lostLogged = false;
+                    return;
+                }
+                if (_lostLogged) return;
+                _lostLogged = true;
+                GetWindowBand(first, out uint band);
+                Log.Info($"Bandeja: os apps mandam os ícones para a barra do Explorer (faixa {band}), não para o DockWin");
+            }
+            catch { }
         }
 
         /// <summary>Ícones que valem a pena mostrar (sem os escondidos pelo próprio app e sem rede/volume, que a ilha já tem).</summary>
@@ -515,6 +553,7 @@ namespace DockWin
             if (_disposed) return;
             _disposed = true;
             _debounce.Stop();
+            _ownerCheck.Stop();
             try
             {
                 _shell.NotificationArea.TrayIcons.CollectionChanged -= OnCollectionChanged;

@@ -236,8 +236,9 @@ namespace DockWin
         /// <summary>
         /// Desfoque de verdade atrás do painel (o "vidro" fosco): <c>SetWindowCompositionAttribute</c> com
         /// <c>ACCENT_ENABLE_BLURBEHIND</c>, que vale também em janela em camadas (o acrílico do
-        /// <c>DWMWA_SYSTEMBACKDROP_TYPE</c>, não). O desfoque cobre a janela inteira, então a janela é recortada no
-        /// arredondado do painel (<see cref="ClipToPanel"/>): a sombra de fora some, o desfoque faz a separação.
+        /// <c>DWMWA_SYSTEMBACKDROP_TYPE</c>, não). O desfoque cobre a janela inteira (com a margem da sombra, virava uma
+        /// moldura embaçada em volta do painel), então a janela perde a sombra e a margem (<c>RemoveShadow</c>), fica do
+        /// tamanho do painel e é recortada no arredondado dele (<see cref="ClipToPanel"/>).
         /// </summary>
         void EnableBlur()
         {
@@ -264,7 +265,7 @@ namespace DockWin
                 return;
             }
             Panel.Background = BlurGlass;
-            Panel.Effect = null; // ficaria fora do recorte
+            RemoveShadow(); // senão o desfoque cobre também a margem da sombra: uma moldura embaçada em volta do painel
             ClipToPanel();
         }
 
@@ -275,10 +276,9 @@ namespace DockWin
             var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
             if (hwnd == IntPtr.Zero || ActualWidth <= 0 || ActualHeight <= 0) return;
             double k = VisualTreeHelper.GetDpi(this).DpiScaleX;
-            int x1 = (int)Math.Round(Shadow * k), y1 = x1;
-            int x2 = (int)Math.Round((ActualWidth - Shadow) * k), y2 = (int)Math.Round((ActualHeight - Shadow) * k);
+            int w = (int)Math.Round(ActualWidth * k), h = (int)Math.Round(ActualHeight * k);
             int d = (int)Math.Round(2 * PanelRadius * k);
-            IntPtr rgn = CreateRoundRectRgn(x1, y1, x2 + 1, y2 + 1, d, d);
+            IntPtr rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d);
             if (rgn == IntPtr.Zero) return;
             if (SetWindowRgn(hwnd, rgn, true) == 0) DeleteObject(rgn); // deu certo: o Windows fica dono da região
         }
