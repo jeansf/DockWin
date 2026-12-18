@@ -426,7 +426,10 @@ namespace DockWin
             int wPx = (int)Math.Ceiling(w * _scale), hPx = (int)Math.Ceiling(h * _scale);
             int x = _monitor.Right - wPx, y = _bottomPx - hPx;
             LeftPx = x + (int)(ShadowSpace * _scale);
-            Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, y, wPx, hPx, Native.SWP_NOACTIVATE);
+            // com um menu aberto (o da ilha ou o de um app da bandeja) a ilha não sobe na pilha: ela se reposiciona
+            // quando a largura muda (ícone da bandeja que atualiza, relógio) e passaria por cima do menu
+            bool keepZ = _menuOpen || _trayHost != null && TrayHost.MenuOpen;
+            Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, y, wPx, hPx, Native.SWP_NOACTIVATE | (keepZ ? Native.SWP_NOZORDER : 0));
             double sw = _shelf.DesiredSize.Width;
             if (Math.Abs(sw - _lastWidth) > 2)
             {
@@ -657,6 +660,7 @@ namespace DockWin
         void ShowMenu()
         {
             var menu = new ContextMenu();
+            MenuCloser.Attach(menu); // fecha com clique fora (o DockWin está em segundo plano)
             MenuItem Item(string text, Action a)
             {
                 var mi = new MenuItem { Header = text };
@@ -668,14 +672,16 @@ namespace DockWin
                 menu.Items.Add(Item("Escolher ícones da bandeja…", () => ToggleOverflow(choosing: true)));
                 menu.Items.Add(new Separator());
             }
-            menu.Items.Add(Item("Configurações de som", () => Native.OpenUri("ms-settings:sound")));
             menu.Items.Add(Item("Configurações de rede", () => Native.OpenUri("ms-settings:network-status")));
+            menu.Items.Add(Item("Configurações de som", () => Native.OpenUri("ms-settings:sound")));
             menu.Items.Add(Item("Configurações de data e hora", () => Native.OpenUri("ms-settings:dateandtime")));
             menu.Items.Add(new Separator());
             menu.Items.Add(Item("Preferências do Dock…", _app.ShowPreferences));
-            if (_showClock) menu.Items.Add(Item("Ocultar o relógio", () => _app.ChangeSetting(s => s.ClockWhere = IslandWhere.Hidden)));
-            if (_showControls) menu.Items.Add(Item("Ocultar rede e som", () => _app.ChangeSetting(s => s.ControlsWhere = IslandWhere.Hidden)));
+            menu.Items.Add(new Separator());
+            // Gerenciador de Tarefas, rede e som, relógio (como na ilha) e, por último, os ícones da bandeja
             if (_showTaskMgr) menu.Items.Add(Item("Ocultar o Gerenciador de Tarefas", () => _app.ChangeSetting(s => s.TaskMgrWhere = IslandWhere.Hidden)));
+            if (_showControls) menu.Items.Add(Item("Ocultar rede e som", () => _app.ChangeSetting(s => s.ControlsWhere = IslandWhere.Hidden)));
+            if (_showClock) menu.Items.Add(Item("Ocultar o relógio", () => _app.ChangeSetting(s => s.ClockWhere = IslandWhere.Hidden)));
             if (_trayHost != null && _showTray) menu.Items.Add(Item("Ocultar os ícones da bandeja", () => _app.ChangeSetting(s => s.TrayWhere = IslandWhere.Hidden)));
             menu.PlacementTarget = _shelf;
             menu.Placement = PlacementMode.MousePoint;

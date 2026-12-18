@@ -1459,6 +1459,7 @@ namespace DockWin
         {
             HidePreview();
             var menu = new ContextMenu();
+            MenuCloser.Attach(menu); // fecha com clique fora (o DockWin está em segundo plano)
             switch (it?.Kind)
             {
                 case DockKind.Start:

@@ -126,7 +126,9 @@ namespace DockWin
             if (_hwnd == IntPtr.Zero || _rightPx == 0) return;
             int w = (int)Math.Ceiling(ActualWidth * _scale), h = (int)Math.Ceiling(ActualHeight * _scale);
             int s = (int)Math.Round(Shadow * _scale);
-            Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, _rightPx + s - w, _bottomPx + s - h, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            // menu de um app da bandeja aberto (no "^"): não passa por cima dele ao mudar de tamanho
+            uint keepZ = IsVisible && TrayHost.MenuOpen ? Native.SWP_NOZORDER : 0;
+            Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, _rightPx + s - w, _bottomPx + s - h, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | keepZ);
         }
 
         /// <summary>Chamado a cada segundo pela ilha.</summary>
