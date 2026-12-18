@@ -23,7 +23,7 @@ namespace DockWin
     /// </summary>
     internal abstract class FlyoutWindow : Window
     {
-        const double Shadow = 22;
+        protected const double Shadow = 22;
         protected readonly Border Panel;
         readonly TranslateTransform _enter = new();
         IntPtr _hwnd;

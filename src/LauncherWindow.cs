@@ -30,20 +30,30 @@ namespace DockWin
 
         /// <summary>
         /// O vidro do NotchyWin (aparência "vidro" do painel dele): degradê escuro translúcido com a borda clara
-        /// (<see cref="Ui.Rim"/>); sem desfoque de verdade (janela em camadas não aceita o acrílico do DWM).
+        /// (<see cref="Ui.Rim"/>). Sem desfoque (o Windows recusou o <see cref="EnableBlur"/>), o que fica atrás
+        /// atrapalharia a leitura: por isso este é bem opaco, igual ao do NotchyWin.
         /// </summary>
-        static readonly Brush Glass = MakeGlass();
+        static readonly Brush Glass = MakeGlass(0xD2, 0xE2);
 
-        static Brush MakeGlass()
+        /// <summary>
+        /// Com o desfoque do DWM atrás (<see cref="EnableBlur"/>): o mesmo degradê, bem mais transparente, para o
+        /// papel de parede e as janelas aparecerem embaçados através do painel.
+        /// </summary>
+        static readonly Brush BlurGlass = MakeGlass(0x8C, 0xA8);
+
+        static Brush MakeGlass(byte topAlpha, byte bottomAlpha)
         {
             var b = new LinearGradientBrush(new GradientStopCollection
             {
-                new GradientStop(Color.FromArgb(0xD2, 0x32, 0x32, 0x37), 0),
-                new GradientStop(Color.FromArgb(0xE2, 0x1B, 0x1B, 0x1E), 1),
+                new GradientStop(Color.FromArgb(topAlpha, 0x32, 0x32, 0x37), 0),
+                new GradientStop(Color.FromArgb(bottomAlpha, 0x1B, 0x1B, 0x1E), 1),
             }, new Point(0, 0), new Point(0, 1));
             b.Freeze();
             return b;
         }
+
+        const double PanelRadius = 16;
+        bool _blur;
 
         readonly TextBox _search;
         readonly TextBlock _placeholder;
@@ -138,6 +148,9 @@ namespace DockWin
 
             Panel.Background = Glass;
             Panel.Padding = new Thickness(14);
+            SourceInitialized += (_, _) => EnableBlur();
+            SizeChanged += (_, _) => ClipToPanel();
+            DpiChanged += (_, _) => ClipToPanel();
 
             var root = new StackPanel();
             root.Children.Add(searchBox);
@@ -191,6 +204,83 @@ namespace DockWin
                 }
             };
             t.Start();
+        }
+
+        // ================================================================== vidro
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct AccentPolicy
+        {
+            public int AccentState;
+            public int AccentFlags;
+            public uint GradientColor;
+            public int AnimationId;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct WindowCompositionAttributeData
+        {
+            public int Attribute;
+            public IntPtr Data;
+            public int SizeOfData;
+        }
+
+        const int WCA_ACCENT_POLICY = 19;
+        const int ACCENT_ENABLE_BLURBEHIND = 3;
+
+        [DllImport("user32.dll")] static extern bool SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int w, int h);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+        [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr hwnd, IntPtr rgn, bool redraw);
+
+        /// <summary>
+        /// Desfoque de verdade atrás do painel (o "vidro" fosco): <c>SetWindowCompositionAttribute</c> com
+        /// <c>ACCENT_ENABLE_BLURBEHIND</c>, que vale também em janela em camadas (o acrílico do
+        /// <c>DWMWA_SYSTEMBACKDROP_TYPE</c>, não). O desfoque cobre a janela inteira, então a janela é recortada no
+        /// arredondado do painel (<see cref="ClipToPanel"/>): a sombra de fora some, o desfoque faz a separação.
+        /// </summary>
+        void EnableBlur()
+        {
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            var accent = new AccentPolicy { AccentState = ACCENT_ENABLE_BLURBEHIND };
+            int size = Marshal.SizeOf(accent);
+            IntPtr ptr = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(accent, ptr, false);
+                var data = new WindowCompositionAttributeData { Attribute = WCA_ACCENT_POLICY, Data = ptr, SizeOfData = size };
+                _blur = SetWindowCompositionAttribute(hwnd, ref data);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex);
+                _blur = false;
+            }
+            finally { Marshal.FreeHGlobal(ptr); }
+            if (!_blur)
+            {
+                Log.Info("Iniciar: o Windows recusou o desfoque; vidro sem desfoque.");
+                return;
+            }
+            Panel.Background = BlurGlass;
+            Panel.Effect = null; // ficaria fora do recorte
+            ClipToPanel();
+        }
+
+        /// <summary>Recorta a janela no retângulo arredondado do painel (em pixels da janela).</summary>
+        void ClipToPanel()
+        {
+            if (!_blur) return;
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero || ActualWidth <= 0 || ActualHeight <= 0) return;
+            double k = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            int x1 = (int)Math.Round(Shadow * k), y1 = x1;
+            int x2 = (int)Math.Round((ActualWidth - Shadow) * k), y2 = (int)Math.Round((ActualHeight - Shadow) * k);
+            int d = (int)Math.Round(2 * PanelRadius * k);
+            IntPtr rgn = CreateRoundRectRgn(x1, y1, x2 + 1, y2 + 1, d, d);
+            if (rgn == IntPtr.Zero) return;
+            if (SetWindowRgn(hwnd, rgn, true) == 0) DeleteObject(rgn); // deu certo: o Windows fica dono da região
         }
 
         async void LoadApps()
