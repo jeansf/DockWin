@@ -138,6 +138,9 @@ namespace DockWin
         readonly DispatcherTimer _boundsDebounce = new() { Interval = TimeSpan.FromMilliseconds(350) };
         long _trashCount = -1;
         int _slowTicks;
+        int _taskbarChecks;
+        /// <summary>Altura da faixa que este Dock pediu ao Windows (px), quando registrado.</summary>
+        int _reservedPx;
 
         static readonly Brush DotBrush = Freeze(new SolidColorBrush(Color.FromArgb(0xD8, 0xF2, 0xF2, 0xF7)));
         static readonly Brush DotActiveBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF)));
@@ -532,6 +535,7 @@ namespace DockWin
             {
                 _appBar.Register();
                 int reserve = (int)Math.Ceiling((ShelfH + BottomGap + 1) * _scale);
+                _reservedPx = reserve;
                 bottom = _appBar.ReserveBottom(_monitor, reserve).Bottom;
             }
             else
@@ -1604,6 +1608,27 @@ namespace DockWin
             Kick();
         }
 
+        /// <summary>
+        /// Só no Dock da tela principal, com a barra do Windows escondida por nós: a área de trabalho desta tela
+        /// termina acima do esperado (o pé da tela, menos a faixa do Dock se ele reserva uma)? Então a barra do
+        /// Windows perdeu o "ocultar automaticamente" e voltou a reservar a faixa dela (ver
+        /// <see cref="TaskbarHider.Verify"/>). Confere pelo efeito porque o ABM_GETSTATE não é confiável.
+        /// </summary>
+        internal void CheckTaskbar(string why = "")
+        {
+            if (_demo || !IsPrimary || !_settings.HideTaskbar || !_settings.TaskbarHiddenByUs) return;
+            try
+            {
+                if (TaskbarHider.ExplorerTray() == IntPtr.Zero) return; // Explorer reiniciando: o TaskbarCreated cuida
+                var mon = Native.MonitorAt((_monitor.Left + _monitor.Right) / 2, (_monitor.Top + _monitor.Bottom) / 2);
+                if (!Native.MonitorRects(mon, out var bounds, out var work)) return;
+                int expected = bounds.Bottom - (_appBar?.Registered == true ? _reservedPx : 0);
+                bool reserving = work.Bottom < expected - 4;
+                TaskbarHider.Verify(_settings, reserving, why);
+            }
+            catch (Exception ex) { Log.Error(ex); }
+        }
+
         void ApplyTaskbar()
         {
             // a barra do Windows é uma só: quem cuida dela é o Dock da tela principal
@@ -1726,7 +1751,12 @@ namespace DockWin
             {
                 _fsPoll = TopWindowIsFullscreen(out _fsWindow);
                 UpdateFullscreen();
-                if (_settings.HideTaskbar && IsPrimary) TaskbarHider.Reapply();
+                if (_settings.HideTaskbar && IsPrimary)
+                {
+                    TaskbarHider.Reapply();
+                    // esconder a janela não basta: sem o "ocultar automaticamente" a faixa dela continua reservada
+                    if (++_taskbarChecks % 3 == 0) CheckTaskbar();
+                }
                 if (_settings.ShowTrash && ++_slowTicks % 3 == 0)
                 {
                     long count = Shell.RecycleBinCount();

@@ -225,6 +225,25 @@ namespace DockWin
             return MonitorFromWindow(hwnd, NEAREST);
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct MONITORINFO
+        {
+            public int cbSize;
+            public RECT rcMonitor, rcWork;
+            public uint dwFlags;
+        }
+        [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO mi);
+
+        /// <summary>Retângulo e área de trabalho do monitor, lidos na hora (o <c>Screen</c> do WinForms guarda cópia).</summary>
+        public static bool MonitorRects(IntPtr monitor, out RECT bounds, out RECT work)
+        {
+            var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            bool ok = monitor != IntPtr.Zero && GetMonitorInfo(monitor, ref mi);
+            bounds = mi.rcMonitor;
+            work = mi.rcWork;
+            return ok;
+        }
+
         /// <summary>Monitor que contém o ponto (pixels).</summary>
         public static IntPtr MonitorAt(int x, int y) => MonitorFromPoint(new POINT { X = x, Y = y }, 2 /* NEAREST */);
 

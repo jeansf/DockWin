@@ -174,10 +174,62 @@ namespace DockWin
                     s.TaskbarHiddenByUs = true;
                     s.Save(); // antes de mexer: se cair agora, a próxima abertura sabe devolver
                 }
+                // a área de trabalho muda um pouco depois: 5 s antes de Verify poder achar que a barra não obedeceu
+                _fixes = 0;
+                _lastFix = DateTime.UtcNow - TimeSpan.FromSeconds(15);
                 SetState(AppBarApi.ABS_AUTOHIDE | AppBarApi.ABS_ALWAYSONTOP, background);
                 foreach (var h in TaskbarWindows()) Native.ShowWindowAsync(h, Native.SW_HIDE);
             }
             catch (Exception ex) { Log.Error(ex); }
+        }
+
+        static int _checking;
+        static DateTime _lastFix;
+        static int _fixes;
+
+        /// <summary>
+        /// A barra do Windows perdeu o "ocultar automaticamente" (<paramref name="reserving"/>: a faixa dela voltou
+        /// a ser reservada; quem confere é <see cref="DockWindow.CheckTaskbar"/>, pela área de trabalho). Visto ao
+        /// voltar da tela de bloqueio: o Explorer desliga a opção sozinho (com um aviso de que já há outra barra) e
+        /// a faixa de 48 px volta em todas as telas, mesmo com a janela da barra escondida por <see cref="Reapply"/>.
+        /// Liga de novo; no máximo 3 vezes seguidas, 20 s entre elas, para não repetir o aviso do Explorer sem fim
+        /// (volta a tentar depois de <see cref="Hide"/>, de um desbloqueio ou quando a faixa some).
+        /// Não dá para conferir pelo ABM_GETSTATE: com a bandeja ligada quem responde é a nossa Shell_TrayWnd
+        /// (ManagedShell), sempre 0. O ABM_SETSTATE ela repassa ao Explorer. Numa thread separada (o pedido ao
+        /// Explorer avisa as appbars e não pode prender a thread da interface).
+        /// </summary>
+        public static void Verify(Settings s, bool reserving, string why = "")
+        {
+            if (!s.TaskbarHiddenByUs) return;
+            if (!reserving)
+            {
+                if (_fixes > 0 && DateTime.UtcNow - _lastFix > TimeSpan.FromSeconds(5))
+                {
+                    Log.Info("Barra do Windows: a faixa reservada sumiu (ocultar automaticamente de volta)");
+                    _fixes = 0;
+                }
+                return;
+            }
+            if (_fixes >= 3 || DateTime.UtcNow - _lastFix < TimeSpan.FromSeconds(20)) return;
+            if (System.Threading.Interlocked.Exchange(ref _checking, 1) == 1) return;
+            _lastFix = DateTime.UtcNow;
+            _fixes++;
+            Log.Info($"Barra do Windows voltou a reservar a faixa de baixo{why}: ligando de novo o ocultar automaticamente ({_fixes}ª vez)"
+                + (_fixes >= 3 ? "; se não adiantar, só no próximo desbloqueio" : ""));
+            var t = new System.Threading.Thread(() =>
+            {
+                try { SetState(AppBarApi.ABS_AUTOHIDE | AppBarApi.ABS_ALWAYSONTOP, background: false); }
+                catch (Exception ex) { Log.Error(ex); }
+                finally { _checking = 0; }
+            }) { IsBackground = true, Name = "DockWin.ConfereBarra" };
+            t.Start();
+        }
+
+        /// <summary>Volta a deixar <see cref="Verify"/> tentar (desbloqueio, pedido explícito).</summary>
+        public static void ResetVerify()
+        {
+            _fixes = 0;
+            _lastFix = DateTime.MinValue;
         }
 
         /// <summary>A barra voltou sozinha (tecla Windows, Explorer reiniciado): esconde de novo.</summary>

@@ -197,6 +197,7 @@ namespace DockWin
                 SyncDocks();
             };
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+            Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
             // prioridade Background: roda depois de os Docks se pintarem
             Dispatcher.BeginInvoke(() => FinishStartup(firstRun), DispatcherPriority.Background);
         }
@@ -233,6 +234,32 @@ namespace DockWin
                 Task.Run(() => AutoStart.Set(true));
             }
         }
+        /// <summary>
+        /// Voltou da tela de bloqueio: o Explorer às vezes desliga o "ocultar automaticamente" da barra dele e a
+        /// faixa de baixo fica reservada (ver <see cref="DockWindow.CheckTaskbar"/>). Confere logo e de novo uns
+        /// segundos depois (o Explorer arruma a barra aos poucos).
+        /// </summary>
+        void OnSessionSwitch(object? sender, Microsoft.Win32.SessionSwitchEventArgs e)
+        {
+            if (e.Reason != Microsoft.Win32.SessionSwitchReason.SessionUnlock) return;
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (IsQuitting || !_settings.HideTaskbar) return;
+                TaskbarHider.ResetVerify();
+                foreach (var delay in new[] { 2.0, 8.0 })
+                {
+                    var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(delay) };
+                    t.Tick += (_, _) =>
+                    {
+                        t.Stop();
+                        if (IsQuitting || !_settings.HideTaskbar) return;
+                        foreach (var d in _docks) d.CheckTaskbar(" ao desbloquear");
+                    };
+                    t.Start();
+                }
+            });
+        }
+
         void OnDisplaySettingsChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() =>
         {
             _screensDebounce.Stop();
@@ -587,6 +614,7 @@ namespace DockWin
             if (IsQuitting) return;
             IsQuitting = true;
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
             _screensDebounce.Stop();
             _windowsPinsTimer.Stop();
             _winKey?.Dispose();
