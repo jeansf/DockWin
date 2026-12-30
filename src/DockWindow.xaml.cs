@@ -1755,7 +1755,11 @@ namespace DockWin
                 {
                     TaskbarHider.Reapply();
                     // esconder a janela não basta: sem o "ocultar automaticamente" a faixa dela continua reservada
-                    if (++_taskbarChecks % 3 == 0) CheckTaskbar();
+                    if (++_taskbarChecks % 3 == 0)
+                    {
+                        CheckTaskbar();
+                        TaskbarNotice.Sweep(); // garantia, se o gancho não avisou (tela bloqueada)
+                    }
                 }
                 if (_settings.ShowTrash && ++_slowTicks % 3 == 0)
                 {

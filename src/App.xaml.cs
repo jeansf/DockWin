@@ -198,6 +198,7 @@ namespace DockWin
             };
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
             Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
+            SyncTaskbarNotice();
             // prioridade Background: roda depois de os Docks se pintarem
             Dispatcher.BeginInvoke(() => FinishStartup(firstRun), DispatcherPriority.Background);
         }
@@ -234,6 +235,13 @@ namespace DockWin
                 Task.Run(() => AutoStart.Set(true));
             }
         }
+        /// <summary>O aviso do Explorer de que já há outra barra só é fechado com a barra do Windows escondida por nós.</summary>
+        void SyncTaskbarNotice()
+        {
+            if (_settings.HideTaskbar) TaskbarNotice.Start();
+            else TaskbarNotice.Stop();
+        }
+
         /// <summary>
         /// Voltou da tela de bloqueio: o Explorer às vezes desliga o "ocultar automaticamente" da barra dele e a
         /// faixa de baixo fica reservada (ver <see cref="DockWindow.CheckTaskbar"/>). Confere logo e de novo uns
@@ -509,6 +517,7 @@ namespace DockWin
             _settings.Save();
             SyncDocks();
             // primeiro os Docks das outras telas (registram/soltam a faixa), por último o principal (cuida da barra do Windows)
+            SyncTaskbarNotice(); // antes: esconder a barra também pode provocar o aviso
             foreach (var d in _docks.OrderBy(d => d.IsPrimary).ToList()) d.ApplySettings();
             SyncTrayIcons(); // depois da barra do Windows: a nossa bandeja só liga com ela escondida
             SyncWindowsPins(force: true);
@@ -615,6 +624,7 @@ namespace DockWin
             IsQuitting = true;
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
+            TaskbarNotice.Stop();
             _screensDebounce.Stop();
             _windowsPinsTimer.Stop();
             _winKey?.Dispose();
